@@ -1497,3 +1497,15 @@ release and binary assets return 404. Mise reports its last tag-format fallback,
 which can look like a prefix error. Pin the available 0.19.0 installer; keep the
 explicit Rust toolchain 1.98.1.0 and ESP-IDF 5.5.5 unchanged. Existing local tool
 caches hid this failure, so verify installer changes with empty data/cache dirs.
+
+Public installer scope approved November 7: support both the existing A1S
+ES8388 v1 and S3 DevKitC-1-N16R8 with the PCBArtists ES8388 module. Public
+images have no private credentials or shared OTA token; OTA starts disabled.
+The approved design is docs/superpowers/specs/2026-11-07-public-web-installer-design.md.
+The S3 port and physical acceptance remain outstanding; a page entry is not support.
+
+USB provisioning must account for two pinned storage behaviors: ESP-IDF 5.5.5
+defaults to WIFI_STORAGE_FLASH (esp_wifi.h), so use WIFI_STORAGE_RAM for trials
+and one application-owned credential record. esp-idf-svc 0.53.0's EspNvs::set_blob
+erases the previous key before setting/committing it (src/nvs.rs); do not assume
+that helper preserves the old configuration on a failed replacement.
