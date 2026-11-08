@@ -1509,3 +1509,10 @@ defaults to WIFI_STORAGE_FLASH (esp_wifi.h), so use WIFI_STORAGE_RAM for trials
 and one application-owned credential record. esp-idf-svc 0.53.0's EspNvs::set_blob
 erases the previous key before setting/committing it (src/nvs.rs); do not assume
 that helper preserves the old configuration on a failed replacement.
+
+Sonos recovery is an appliance flow (Doctor Biz, November 7): people must not
+find a random IP address or open the dashboard to press Play after power loss.
+73qa must restore established playback intent automatically, including with
+continuous input and delayed network/speaker availability. A dashboard-only
+fallback does not satisfy recovery; preserve known Stop/takeover and describe
+the limits of detecting actions made while the board was off.

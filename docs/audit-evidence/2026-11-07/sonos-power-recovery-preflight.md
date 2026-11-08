@@ -67,9 +67,12 @@ and a checked Stop. That experiment is not a power-cut baseline and has not
 been rerun here. It limits the proposed policy: an opt-in reboot restart could
 override an unobservable Stop while the board was off.
 
-Doctor Biz was asked whether explicitly enabled recovery should restart our
-unchanged source in that ambiguous state, or require manual Play. This report
-does not choose the answer. Any design must also disclose the existing
+The initial question offered manual Play as an ambiguous-state fallback.
+Doctor Biz corrected that product assumption: people must not have to find
+an IP address and open the dashboard to restart playback after power loss.
+73qa now requires unattended restoration of established intent, including
+continuous input and delayed network/speaker availability. The design must
+resolve the ambiguous state within that requirement and disclose the existing
 observation-to-write race; source checks are not proof of atomic ownership.
 
 ## Next physical baseline
@@ -89,5 +92,6 @@ observation-to-write race; source checks are not proof of atomic ownership.
    without reselection. Do not replace a foreign source merely to finish
    the test. Restore the agreed final state.
 
-73qa remains open. No implementation, new recovery policy, device firmware,
-public installer change or hardware acceptance is claimed by this preflight.
+73qa remains open. The unattended-recovery requirement is recorded; no firmware
+implementation, public installer change or hardware acceptance is claimed by
+this preflight.
