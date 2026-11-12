@@ -57,16 +57,134 @@ Do not silently alter grouping, enlarge buffers or force automatic Play from
 this evidence. The next discriminator is a direct Play:5 comparison, followed
 by packet evidence if the delivery stall remains.
 
-## Current hardware phase
+## Standalone Play:5 comparison
 
-East Speaker is temporarily standalone after verified topology backup. The Port
-retains the other five original members. A fresh, explicitly recorded serial
-reset started this comparison; the diagnostic image and FLAC/Medium settings
-are unchanged. A ten-minute direct Play:5 observation is in progress.
-Restoration remains required: stop board playback, restore East's observed
-original x-rincon follower URI, then verify the original coordinator/member set.
-The original topology and follower metadata are in group-before.json; the
-verified isolation receipt is group-isolate.json. Raw capture is uart-play5.bin.
+Doctor Biz approved temporary isolation and restoration. The original topology
+and follower metadata were saved before isolation. The Port kept five members.
+A planned serial reset started this comparison. Firmware and FLAC/Medium settings stayed unchanged.
+
+The direct observation ran for 619.93 seconds and ended while Playing.
+At 300.27 seconds, GetMediaInfo timed out with EAGAIN during its response read.
+The controller returned Playing at 303.74 seconds without another Play command.
+Independent SOAP reported PLAYING/OK during the error. The observed URI stayed unchanged.
+The same boot and listener generation survived recovery. This validates retained control recovery for this occurrence.
+
+The subsequent intentional Stop closed a listener that ran for 663.533 seconds.
+It recorded no skips. Maximum frame write was 5,459,404 us; maximum media age was 5,908,679 us.
+Capture fault counters did not increase. These limits do not establish long-term playback stability.
+
+The observed follower URI restored East Speaker to its original coordinator.
+Fresh topology reads verified all six original group members. No volume changes occurred.
+The restoration receipt is group-restore.json. Raw capture is uart-play5.bin.
+
+## Grouped repeat
+
+The original group was restored before the repeat. It used the same board boot,
+435fd6f70ff9c59bfea2ff06885ad305, image and settings as the standalone comparison.
+The Port retained its prior board URI and reported STOPPED before the repeat.
+Its remaining sleep duration was empty, with timer generation 0.
+The repeat recovered from a GetMediaInfo response timeout during startup.
+It then reported Stopped at 32.75 seconds. No test Stop had been sent.
+Independent SOAP reported STOPPED/OK with the board URI retained.
+
+The listener ran for 22.349 seconds and sent 213 frames. It skipped 95 frames
+before the receiver reset the connection. Maximum media age was 8,378,594 us.
+Maximum frame write was 4,318,614 us. Maximum writable poll was 4,312,970 us.
+The terminal observation reported recovering=false. This repeats the grouped
+failure after the successful standalone run. It does not yet separate the
+Port's receiver path from group coordination itself.
+
+Doctor Biz does not expect anyone at the office. This makes a manual Stop less
+likely, but does not exclude another controller or automation.
+
+## Coordinator comparison
+
+Doctor Biz approved comparing coordinators while keeping all six group members
+and their volumes unchanged. East Speaker temporarily coordinated the group.
+The Port regained its coordinator role after the test. The native service
+description confirms DelegateGroupCoordinationTo and its parameters. A read-only
+preview verified the current topology and stopped board source before approval.
+The preview is delegate-preflight.json. Fresh topology reads verified the role
+transfer and all six original members. No volume commands were sent.
+A planned UART reset preceded this phase. The image stayed unchanged.
+The grouped observation through East Speaker reported Stopped at 96.12 seconds.
+Independent SOAP confirmed STOPPED/OK with the board URI retained.
+The listener ran for 85.455 seconds and skipped 106 frames before ConnectionReset.
+Maximum media age was 9,232,004 us. Maximum writable poll was 3,156,308 us.
+Control timeouts recovered before the terminal Stopped observation.
+The transfer receipt is group-delegate.json. Raw capture is uart-coordinator.bin.
+
+The Port has regained its coordinator role. Fresh topology reads verified all
+six original members. All six volume values matched across that restoration.
+The restoration receipt is group-restore-coordinator.json.
+
+Both coordinators failed while grouped. The standalone Play:5 remained active
+until its intentional Stop. These runs do not support a failure limited to the Port.
+
+## TCP observation phase
+
+The existing tcp-retention example observed sender windows and retransmission state.
+It adds a sampling thread and logs, so its timing may differ from production.
+The frozen example was built by the passing canonical run. Its ELF SHA-256 is
+1bc590b3fb043c9aa50d4ace700c7f09bea039332c0fc9f8e128ce8cceb2726b.
+The app is 1,612,848 bytes. It reproduced a grouped Stop at 40.08 seconds.
+Valid samples showed retransmission state while the last advertised window stayed 64,800 bytes.
+During the stall, nrtx was 1 and the congestion window fell to one 1,440-byte segment.
+The pinned lwIP timeout path makes that congestion-window reduction after retransmission timeout.
+No sampled receiver window was zero. Wi-Fi output counters recorded no allocation failures.
+The sampled Wi-Fi signal was -38 dBm on channel 6.
+
+The wired workstation then decoded 120 seconds through the Medium route.
+It produced 5,760,000 stereo sample frames in 118.711 seconds, with no decoder errors.
+It recorded no skips or capture fault increases. TCP samples also showed retransmission state on this path.
+These are sampled observations, not packet-loss rates or proof of the failing hop.
+Packet capture was unavailable: sudo required interactive authentication, and tcpdump had no capture capability.
+
+The normal diagnostic image was restored through OTA and matched SHA-256
+7815f399223d3fc5040b1f38a18ab328c4240678eab39c4185d38b3eae5233a2.
+The Port remains coordinator with all six original members.
+
+## Buffered catch-up experiment
+
+Catch-up selected the newest frame even when the request selected buffered history.
+The experiment retained the admitted history depth during buffered live catch-up.
+It added no ring allocation and changed no age limits or automatic Play policy.
+
+The regression first failed with frame 107 instead of frame 61.
+Real FLAC and MP3 decoder tests passed for late writes and overwritten history.
+Cursor tests covered resets, invalid targets and no rewind.
+One independent review found no source regressions.
+All 28 canonical stages passed in target/check-logs/run.4oAajaF4 with stable boundaries.
+
+The grouped hardware trial still stopped at 54.31 seconds.
+Its listener ran for 44.209 seconds and skipped 47 frames.
+The final media age was 4,056,419 us; the intended history cushion was retained.
+Control observation timeouts recovered before the Stop.
+Retaining history alone did not fix the failure.
+
+The experimental source was undone using its saved inverse patch after hash checks.
+The private buffered-resync directory retains that patch, binary and test evidence.
+The normal diagnostic image was restored and freshly verified valid, with no listeners.
+Its ELF hash matches the diagnostic image above. FLAC/Medium remains selected.
+The original six-member group and Port coordinator remain restored.
+
+## Live-stream interoperability comparison
+
+Music Assistant explicitly converts durationless FLAC to MP3 in its UPnP provider.
+Its S2 provider converts durationless FLAC/WAV to AAC.
+SoCo exposes a separate radio URI mode using the x-rincon-mp3radio scheme.
+These maintained choices suggest a compatibility test; they do not establish our root cause.
+
+Sources inspected November 12:
+
+- https://raw.githubusercontent.com/music-assistant/server/main/music_assistant/providers/sonos_s1/player.py
+- https://raw.githubusercontent.com/music-assistant/server/main/music_assistant/providers/sonos/player.py
+- https://raw.githubusercontent.com/SoCo/SoCo/master/soco/core.py
+
+Compare native MP3 playback with empty metadata, radio metadata, then radio URI mode.
+Keep group, volume, buffer and source fixed. Restore FLAC after these bounded tests.
+Native probes must leave the board controller stopped and check exact URI before Stop.
+They differ from application-owned playback in controller load and cannot prove that path works.
 
 Private evidence: target/kata-hardening/n03f-diagnostics-f_7x1gya/, including
 candidate.json, old-image-baseline.json, pre-update-stop.json, uart.bin,
