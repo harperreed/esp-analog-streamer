@@ -1516,3 +1516,12 @@ find a random IP address or open the dashboard to press Play after power loss.
 continuous input and delayed network/speaker availability. A dashboard-only
 fallback does not satisfy recovery; preserve known Stop/takeover and describe
 the limits of detecting actions made while the board was off.
+
+Factory-to-OTA migration needs initial metadata (November 11, Kata 71b3).
+The old 1 MB factory app starts at 0x10000, which becomes the new 8 KB otadata
+partition. Flashing with scripts/flash's image parameters left old app bytes there: boot logged invalid
+OTA data and ran ota_0 with unknown state. On this backed-up fresh board only,
+clearing otadata let IDF 5.5.5 set ota_seq=1/VALID without changing NVS or the app.
+Do not apply that reset to routine updates: it discards selection/rollback history.
+Public install bundles must initialize metadata for nonblank factory migrations,
+not just already-erased flash. Evidence: docs/audit-evidence/2026-11-11/a1s-install.md.

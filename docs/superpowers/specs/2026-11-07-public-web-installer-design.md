@@ -103,6 +103,13 @@ project's ESP-IDF bootloader and effective flash parameters, including the A1S
 80 MHz setting. Do not copy the offsets or 40 MHz defaults from a generic web
 installer example. Inspect image headers and partition bounds before publishing.
 
+First installs must initialize OTA metadata even when a previous factory app
+occupied that region. A November 11 A1S install left old factory bytes at
+0x10000, requiring a one-time otadata reset before the bootloader created a
+valid slot record (Kata 71b3). Routine updates must respect existing selection
+and rollback state without an unconditional metadata erase; see
+docs/audit-evidence/2026-11-11/a1s-install.md.
+
 Public artifacts must come from a clean build with explicit public configuration,
 never from the workstation's private cfg.toml or a device flash dump. Include
 version, source revision, artifact hashes, matching source and dependency/license
