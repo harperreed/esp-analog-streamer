@@ -1533,3 +1533,12 @@ at the existing 40% output volume raised board input from -66 to -46 dBFS.
 Opening /dev/ttyUSB0 with pyserial reset this attached board even with DTR/RTS
 set false before open. Avoid serial attachment during playback/recovery tests;
 that reset is an intervention, not evidence of spontaneous power loss.
+
+Sonos last_error can outlive the observation failure that set it. A successful
+Stopped/Paused reply ends local delivery but may retain historical EAGAIN;
+do not infer the stop cause from that field alone (n03f). The November 11
+diagnostic reproduced a receiver reset and STOPPED with no control error,
+after a 104-frame catch-up skip and multi-second writable waits. A selected
+group follower resolves through its coordinator, so testing a saved Play:5
+target does not prove direct Play:5 transport. Preserve and restore topology
+when an explicitly approved standalone comparison changes that grouping.
