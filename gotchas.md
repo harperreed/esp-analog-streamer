@@ -1525,3 +1525,11 @@ clearing otadata let IDF 5.5.5 set ota_seq=1/VALID without changing NVS or the a
 Do not apply that reset to routine updates: it discards selection/rollback history.
 Public install bundles must initialize metadata for nonblank factory migrations,
 not just already-erased flash. Evidence: docs/audit-evidence/2026-11-11/a1s-install.md.
+
+Doctor Biz's A1S LINE IN is connected to this workstation's analog output.
+Before asking for a separate audio source, inspect PipeWire streams and send a
+bounded low-level test signal. On November 11, an eight-second -20 dBFS tone
+at the existing 40% output volume raised board input from -66 to -46 dBFS.
+Opening /dev/ttyUSB0 with pyserial reset this attached board even with DTR/RTS
+set false before open. Avoid serial attachment during playback/recovery tests;
+that reset is an intervention, not evidence of spontaneous power loss.
