@@ -181,10 +181,48 @@ Sources inspected November 12:
 - https://raw.githubusercontent.com/music-assistant/server/main/music_assistant/providers/sonos/player.py
 - https://raw.githubusercontent.com/SoCo/SoCo/master/soco/core.py
 
-Compare native MP3 playback with empty metadata, radio metadata, then radio URI mode.
-Keep group, volume, buffer and source fixed. Restore FLAC after these bounded tests.
-Native probes must leave the board controller stopped and check exact URI before Stop.
-They differ from application-owned playback in controller load and cannot prove that path works.
+Native probes kept the board controller stopped and checked exact URI before Stop.
+They used the same original group, Port coordinator and Medium startup buffer.
+They changed neither membership nor volume. Each codec received the same bounded input tone.
+The tone registered on the board in both runs. Raw receipts remain private.
+
+Native MP3 completed a 601.81-second observation and ended deliberately.
+It had 142 PLAYING samples after one initial TRANSITIONING sample.
+It recorded no skips or capture fault increases and retained the same boot.
+This is bounded stability evidence, not a long-term guarantee or an audio fidelity assessment.
+
+Native FLAC reported STOPPED/OK at 481.61 seconds, before any test Stop.
+The completed observation lasted 482.57 seconds. The same boot and board URI remained.
+Its listener ran for 480.451 seconds, sent 5,527 frames and skipped 100 frames once.
+Maximum frame write was 5,178,914 us; maximum media age was 8,787,474 us.
+Capture fault counters did not increase. The original topology remained unchanged.
+This reproduces the failure without application-owned playback or its observation loop.
+
+Both native tests used HTTP URIs and empty metadata.
+The planned metadata and radio-URI arms were not run: plain MP3 already survived the bounded baseline.
+The codec change also changes traffic and framing, so these runs do not prove a codec compatibility root cause.
+The UART capture expired before these trials completed. HTTP metrics retain their observations and departures.
+
+The application-owned MP3 trial completed 618.57 seconds of observation.
+Its first Playing sample was at 11.76 seconds; the last was at 614.94 seconds.
+Final independent SOAP reported PLAYING/OK with the application's board URI selected.
+The same boot and listener generation 10 survived three control timeout episodes.
+Two GetTransportInfo connections timed out; one GetZoneGroupState response returned EAGAIN.
+Each episode returned to Playing without another Play command.
+All listener skip counts and capture fault deltas stayed zero.
+This validates a bounded MP3 workaround, not a FLAC root-cause fix or reboot recovery.
+
+A checked Stop ended MP3 after the successful window.
+FLAC was selected and briefly started to restore the active encoder, then stopped with native verification.
+Fresh reads verified stopped FLAC/Medium, autoplay off, the original six-member group and Port coordinator.
+All six volume values matched before and after these trials. All listeners were idle.
+The diagnostic ELF remained valid and unchanged. No experimental runtime source remains.
+
+The native MP3 and FLAC receipts are native-mp3-plain/ and native-flac-plain/.
+The application receipts are app-mp3.jsonl and app-mp3-summary.json.
+Restoration receipts are after-native-trials-restored.json and group-after-native-trials.json.
+Doctor Biz's lossless requirement remains an open preference question before a permanent format change.
+Retain the current lossless setting until that decision. Keep n03f and 73qa open.
 
 Private evidence: target/kata-hardening/n03f-diagnostics-f_7x1gya/, including
 candidate.json, old-image-baseline.json, pre-update-stop.json, uart.bin,
