@@ -3,8 +3,9 @@
 
 use esp_shazam_core::improv::{self, Command, DecodeError, ErrorCode, Response, Rpc, State};
 use esp_shazam_core::provisioning::{
-    Action, Controller, CredentialError, Credentials, DeviceInfo, Event, Network, TrialId,
-    MAX_PASSWORD_BYTES, MAX_SCAN_RESULTS, MAX_SSID_BYTES, MAX_URL_BYTES, TRIAL_TIMEOUT_MS,
+    dashboard_url, hostname, Action, Controller, CredentialError, Credentials, DeviceInfo, Event,
+    Network, TrialId, TrialStep, TrialWatch, MAX_PASSWORD_BYTES, MAX_SCAN_RESULTS, MAX_SSID_BYTES,
+    MAX_URL_BYTES, TRIAL_ATTEMPTS, TRIAL_GIVE_UP_MS, TRIAL_TIMEOUT_MS,
 };
 use proptest::prelude::*;
 
@@ -651,7 +652,7 @@ fn a_failed_scan_reports_an_error_and_allows_another() {
 }
 
 #[test]
-fn a_running_board_restarts_into_setup_once_for_valid_new_credentials() {
+fn a_running_board_answers_provisioning_then_restarts_with_the_new_credentials() {
     let mut controller = configured();
     assert_eq!(handle(&mut controller, Event::RuntimeStarted), []);
     // Garbage must not reboot the board.
@@ -659,14 +660,220 @@ fn a_running_board_restarts_into_setup_once_for_valid_new_credentials() {
         handle(&mut controller, wifi_bytes(b"", b"password")),
         [error(ErrorCode::InvalidRpc)]
     );
+    // The reply comes first: the restart is the last thing the board does.
     assert_eq!(
         handle(&mut controller, wifi(SSID, PASSWORD)),
-        [error(ErrorCode::None), Action::RestartIntoSetup]
+        [
+            error(ErrorCode::None),
+            state(State::Provisioning),
+            Action::RestartIntoSetup {
+                credentials: credentials()
+            }
+        ]
     );
+    assert_eq!(controller.state(), State::Provisioning);
+    // The board is on its way down: nothing more is answered or started.
     assert_eq!(handle(&mut controller, wifi(SSID, PASSWORD)), []);
-    // Nothing was tried or committed: the client resends after the restart.
+    assert_eq!(
+        handle(
+            &mut controller,
+            Event::Command(Command::RequestCurrentState)
+        ),
+        []
+    );
+    // Nothing was tried or committed: setup mode tries the carried credentials after the restart.
     assert_eq!(controller.committed(), Some(&old_credentials()));
-    assert_eq!(controller.state(), State::Provisioned);
+    assert!(controller.is_provisioned());
+}
+
+#[test]
+fn carried_credentials_run_one_trial_after_the_restart_and_the_client_gets_the_result() {
+    // Setup mode on a configured board feeds the carried credentials in as a Wi-Fi settings command.
+    let mut controller = configured();
+    let trial = start_trial(&mut controller, SSID, PASSWORD);
+    assert_eq!(controller.state(), State::Provisioning);
+    assert_eq!(
+        handle(&mut controller, connected(trial)),
+        [Action::Persist {
+            trial,
+            credentials: credentials()
+        }]
+    );
+    assert_eq!(
+        handle(&mut controller, Event::Persisted { trial }),
+        [
+            state(State::Provisioned),
+            result(Rpc::WifiSettings, &[URL]),
+            Action::SetupComplete
+        ]
+    );
+    assert_eq!(controller.committed(), Some(&credentials()));
+}
+
+#[test]
+fn carried_credentials_that_fail_leave_the_stored_network_and_allow_a_correction() {
+    let mut controller = configured();
+    let first = start_trial(&mut controller, SSID, "wrong-password");
+    assert_eq!(
+        handle(&mut controller, Event::TrialFailed { trial: first }),
+        [
+            Action::AbandonTrial { trial: first },
+            error(ErrorCode::UnableToConnect),
+            state(State::Provisioned)
+        ]
+    );
+    assert_eq!(controller.committed(), Some(&old_credentials()));
+    // The runtime has not started, so the correction is tried at once, without another restart.
+    let second = start_trial(&mut controller, SSID, PASSWORD);
+    assert_ne!(first, second);
+    handle(&mut controller, connected(second));
+    handle(&mut controller, Event::Persisted { trial: second });
+    assert_eq!(controller.committed(), Some(&credentials()));
+}
+
+#[test]
+fn a_configured_board_that_boots_offline_answers_and_accepts_a_repair() {
+    let mut controller = configured();
+    let ask = || Event::Command(Command::RequestCurrentState);
+    // Before the runtime and after it starts, with the stored network out of reach.
+    for runtime in [false, true] {
+        if runtime {
+            assert_eq!(handle(&mut controller, Event::RuntimeStarted), []);
+        }
+        assert_eq!(handle(&mut controller, Event::Offline), []);
+        assert_eq!(
+            handle(&mut controller, ask()),
+            [state(State::Provisioned), result(Rpc::CurrentState, &[])]
+        );
+        assert_eq!(
+            handle(&mut controller, Event::Command(Command::RequestScan)),
+            [Action::StartScan]
+        );
+        assert_eq!(
+            handle(
+                &mut controller,
+                Event::ScanFinished(vec![network("Repair", -40, true)])
+            ),
+            [
+                result(Rpc::Scan, &["Repair", "-40", "YES"]),
+                result(Rpc::Scan, &[])
+            ]
+        );
+    }
+    assert_eq!(
+        handle(&mut controller, wifi(SSID, PASSWORD)),
+        [
+            state(State::Provisioning),
+            Action::RestartIntoSetup {
+                credentials: credentials()
+            }
+        ]
+    );
+}
+
+#[test]
+fn a_trial_finishes_after_its_client_disconnects_and_the_next_client_sees_the_result() {
+    let mut controller = unconfigured();
+    let trial = start_trial(&mut controller, SSID, PASSWORD);
+    // The client is gone: a cut-off frame reaches the decoder and nothing else arrives.
+    assert_eq!(
+        handle(
+            &mut controller,
+            Event::DecodeFailed(DecodeError::BadChecksum)
+        ),
+        [error(ErrorCode::InvalidRpc)]
+    );
+    assert_eq!(handle(&mut controller, Event::Tick { now_ms: 5_000 }), []);
+    handle(&mut controller, connected(trial));
+    assert!(handle(&mut controller, Event::Persisted { trial }).contains(&Action::SetupComplete));
+    handle(&mut controller, Event::RuntimeStarted);
+    // A new client asks where things stand.
+    assert_eq!(
+        handle(
+            &mut controller,
+            Event::Command(Command::RequestCurrentState)
+        ),
+        [
+            error(ErrorCode::None),
+            state(State::Provisioned),
+            result(Rpc::CurrentState, &[URL])
+        ]
+    );
+}
+
+#[test]
+fn a_trial_abandoned_by_its_client_times_out_and_setup_stays_available() {
+    let mut controller = unconfigured();
+    let trial = start_trial(&mut controller, SSID, "wrong-password");
+    handle(&mut controller, Event::Tick { now_ms: 0 });
+    assert_eq!(
+        handle(
+            &mut controller,
+            Event::Tick {
+                now_ms: TRIAL_TIMEOUT_MS
+            }
+        ),
+        [
+            Action::AbandonTrial { trial },
+            error(ErrorCode::UnableToConnect),
+            state(State::Ready)
+        ]
+    );
+    assert!(!controller.is_provisioned());
+    let next = start_trial(&mut controller, SSID, PASSWORD);
+    assert_ne!(trial, next);
+}
+
+#[test]
+fn the_hostname_is_the_product_name_and_the_station_address_in_lowercase_hex() {
+    assert_eq!(
+        hostname(&[0xA1, 0xB2, 0xC3, 0x0D, 0x0E, 0xF6]),
+        "esp-shazam-a1b2c30d0ef6"
+    );
+    assert_eq!(hostname(&[0; 6]), "esp-shazam-000000000000");
+    // One DNS label, and short enough for a DHCP host name.
+    assert!(hostname(&[0xFF; 6]).len() <= 32);
+}
+
+#[test]
+fn the_dashboard_address_is_plain_http_on_the_station_address() {
+    assert_eq!(
+        dashboard_url(std::net::Ipv4Addr::new(192, 168, 23, 154)),
+        URL
+    );
+    assert!(dashboard_url(std::net::Ipv4Addr::BROADCAST).len() <= MAX_URL_BYTES);
+}
+
+#[test]
+fn a_trial_is_given_up_after_three_failed_attempts() {
+    assert_eq!(TRIAL_ATTEMPTS, 3);
+    let mut watch = TrialWatch::new(1_000);
+    assert_eq!(watch.tick(1_500), TrialStep::Wait);
+    assert_eq!(watch.attempt_failed(4_000), TrialStep::Retry);
+    assert_eq!(watch.attempt_failed(7_000), TrialStep::Retry);
+    assert_eq!(watch.tick(7_500), TrialStep::Wait);
+    assert_eq!(watch.attempt_failed(10_000), TrialStep::GiveUp);
+    // Giving up is final.
+    assert_eq!(watch.tick(10_001), TrialStep::GiveUp);
+    assert_eq!(watch.attempt_failed(10_002), TrialStep::GiveUp);
+}
+
+#[test]
+fn a_trial_is_given_up_before_the_reference_client_stops_waiting() {
+    // The reference client waits 30 s for the result of a Wi-Fi settings command.
+    const CLIENT_RPC_TIMEOUT_MS: u64 = 30_000;
+    assert_eq!(TRIAL_GIVE_UP_MS, 20_000);
+    const { assert!(TRIAL_GIVE_UP_MS + 5_000 <= CLIENT_RPC_TIMEOUT_MS) };
+    const { assert!(TRIAL_GIVE_UP_MS < TRIAL_TIMEOUT_MS) };
+    let watch = TrialWatch::new(1_000);
+    assert_eq!(watch.tick(20_999), TrialStep::Wait);
+    assert_eq!(watch.tick(21_000), TrialStep::GiveUp);
+    // An attempt that ends after the limit is not retried.
+    let mut late = TrialWatch::new(0);
+    assert_eq!(late.attempt_failed(19_999), TrialStep::Retry);
+    assert_eq!(late.attempt_failed(20_000), TrialStep::GiveUp);
+    // A clock that steps backwards reads as no time passed.
+    assert_eq!(TrialWatch::new(5_000).tick(0), TrialStep::Wait);
 }
 
 #[test]
@@ -690,7 +897,9 @@ fn read_only_requests_never_restart_a_running_board() {
         ));
         all.extend(handle(&mut controller, Event::ScanFinished(vec![])));
     }
-    assert!(!all.contains(&Action::RestartIntoSetup));
+    assert!(!all
+        .iter()
+        .any(|action| matches!(action, Action::RestartIntoSetup { .. })));
     assert!(all.contains(&result(Rpc::CurrentState, &[URL])));
 }
 

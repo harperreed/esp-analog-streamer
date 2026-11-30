@@ -11,6 +11,7 @@
 
 use crate::improv::{self, Command, EncodeError, ErrorCode, Response, Rpc, State};
 use std::fmt;
+use std::net::Ipv4Addr;
 
 /// An SSID is at most 32 bytes (IEEE 802.11).
 pub const MAX_SSID_BYTES: usize = 32;
@@ -22,6 +23,27 @@ pub const TRIAL_TIMEOUT_MS: u64 = 30_000;
 pub const MAX_SCAN_RESULTS: usize = 32;
 /// A longer address is left out of the reply, so that the reply always fits one frame.
 pub const MAX_URL_BYTES: usize = 128;
+/// The station gets this many connection attempts in one trial.
+pub const TRIAL_ATTEMPTS: u32 = 3;
+/// The firmware reports a trial failed after this long without an address. The reference client
+/// waits 30 s for the result of a Wi-Fi settings command and must hear the failure before then;
+/// [`TRIAL_TIMEOUT_MS`] stays the controller's own bound for a firmware that never reports.
+pub const TRIAL_GIVE_UP_MS: u64 = 20_000;
+
+/// The board's name on the network: unique per board, so two boards never claim one mDNS name.
+pub fn hostname(station_mac: &[u8; 6]) -> String {
+    let mut name = String::from("esp-shazam-");
+    for byte in station_mac {
+        name.push_str(&format!("{byte:02x}"));
+    }
+    name
+}
+
+/// Where the dashboard answers once the station holds `address`. The setup client gets the
+/// address, not the mDNS name, so success does not depend on the computer resolving `.local`.
+pub fn dashboard_url(address: Ipv4Addr) -> String {
+    format!("http://{address}")
+}
 
 /// Why an SSID and password were refused. No variant carries a byte of either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,8 +219,8 @@ pub enum Event {
         url: String,
     },
     Offline,
-    /// Capture, streaming and the other permanent services have started. From here on the
-    /// station cannot be handed to a trial, so new credentials need a restart into setup mode.
+    /// The ordinary runtime owns the station from here on, so it cannot be handed to a trial:
+    /// new credentials need a restart into setup mode.
     RuntimeStarted,
 }
 
@@ -223,8 +245,57 @@ pub enum Action {
     StartScan,
     /// The board is configured and connected: go on to the ordinary runtime.
     SetupComplete,
-    /// Restart the board into setup mode. The client sends its credentials again afterwards.
-    RestartIntoSetup,
+    /// Keep these credentials across a restart and restart the board. It is always the last
+    /// action, after the reply that tells the client a trial is coming. Setup mode feeds the
+    /// credentials back as a Wi-Fi settings command, so they are tried once and nothing untried
+    /// reaches the stored record.
+    RestartIntoSetup { credentials: Credentials },
+}
+
+/// What the firmware does next with the trial's station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrialStep {
+    Wait,
+    /// Start another connection attempt.
+    Retry,
+    /// Report `TrialFailed`.
+    GiveUp,
+}
+
+/// Bounds one trial's connection attempts, so that a wrong password is reported in seconds and
+/// always before the client stops waiting. Time is monotonic milliseconds.
+#[derive(Debug)]
+pub struct TrialWatch {
+    started_ms: u64,
+    failed_attempts: u32,
+}
+
+impl TrialWatch {
+    pub fn new(now_ms: u64) -> Self {
+        Self {
+            started_ms: now_ms,
+            failed_attempts: 0,
+        }
+    }
+
+    /// The station reported that a connection attempt ended without joining.
+    pub fn attempt_failed(&mut self, now_ms: u64) -> TrialStep {
+        self.failed_attempts = self.failed_attempts.saturating_add(1);
+        match self.tick(now_ms) {
+            TrialStep::Wait => TrialStep::Retry,
+            step => step,
+        }
+    }
+
+    /// Call while the station has no address.
+    pub fn tick(&self, now_ms: u64) -> TrialStep {
+        let waited = now_ms.saturating_sub(self.started_ms);
+        if self.failed_attempts >= TRIAL_ATTEMPTS || waited >= TRIAL_GIVE_UP_MS {
+            TrialStep::GiveUp
+        } else {
+            TrialStep::Wait
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -287,9 +358,9 @@ impl Controller {
         self.committed.as_ref()
     }
 
-    /// The Improv "current state".
+    /// The Improv "current state". A board restarting to try new credentials is provisioning.
     pub fn state(&self) -> State {
-        if self.trial.is_some() {
+        if self.trial.is_some() || self.restart_requested {
             State::Provisioning
         } else if self.is_provisioned() {
             State::Provisioned
@@ -395,7 +466,8 @@ impl Controller {
     fn offer(&mut self, credentials: Credentials, actions: &mut Vec<Action>) {
         if self.runtime {
             self.restart_requested = true;
-            actions.push(Action::RestartIntoSetup);
+            actions.push(self.state_reply());
+            actions.push(Action::RestartIntoSetup { credentials });
             return;
         }
         match &self.trial {
