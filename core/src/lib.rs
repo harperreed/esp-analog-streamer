@@ -10,6 +10,7 @@ pub mod encoder_health;
 pub mod flac;
 pub mod flac_ring;
 pub mod improv;
+pub mod improv_transport;
 pub mod input_gain;
 pub mod media_age;
 
