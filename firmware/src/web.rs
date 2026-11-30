@@ -232,6 +232,7 @@ mod device {
             json(request, 200, &JSON, &body)
         })?;
         register_queue(&mut server, sonos.clone())?;
+        register_health(&mut server)?;
         register_ota(&mut server)?;
         let gain_status = input.clone();
         server.fn_handler::<anyhow::Error, _>("/api/input", Method::Get, move |request| {

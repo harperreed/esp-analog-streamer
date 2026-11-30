@@ -178,7 +178,7 @@ async function sendInput(gainDb) {
 }
 $('input-gain')?.addEventListener('change', () => sendInput(Number($('input-gain').value)));
 if ($('input-gain')) { refreshInput(); setInterval(refreshInput, 5000); }
-// System page: facts from three read-only endpoints, rendered as text. Numbers get units; nothing is interpreted.
+// System page: facts from four read-only endpoints, rendered as text. Numbers get units; nothing is interpreted.
 const kb = (bytes) => (bytes == null ? '?' : `${(bytes / 1024).toFixed(1)} KB`);
 const seconds = (us) => {
   const s = Math.floor(us / 1e6);
@@ -223,6 +223,48 @@ function renderSystem(metrics, ota, input) {
   const n = m.network;
   set('system-network', 'textContent', n ? `${n.connected ? 'connected' : 'disconnected'} · generation ${n.generation} · ${n.disconnects} disconnects since boot` : '?');
 }
+// Health words are fixed identifiers such as task_wdt; show them with spaces.
+const words = (word) => (word == null ? 'none' : String(word).replaceAll('_', ' '));
+let resumeSent = false;
+function renderHealth(h) {
+  const safe = h?.mode === 'safe';
+  set('system-safe', 'hidden', !safe);
+  set('system-safe-reason', 'textContent', safe
+    ? `Normal operation stopped after ${h.consecutive_failures} failed boots in a row. Last failure: ${words(h.last_failure)}; last reset: ${words(h.last_reset)}. Capture, the stream and Sonos are off; updates still work. The board tries normal operation again after 30 minutes, or now with Resume.`
+    : '');
+  if (h && !safe) {
+    resumeSent = false;
+    set('system-resume-status', 'textContent', '');
+  }
+  set('system-resume', 'disabled', resumeSent);
+  set('system-mode', 'textContent', h ? h.mode : '?');
+  set('system-boots', 'textContent', h ? `${h.boot_count} since power-on · ${h.consecutive_failures} failed in a row` : '?');
+  set('system-last-reset', 'textContent', h ? words(h.last_reset) : '?');
+  set('system-last-failure', 'textContent', h ? words(h.last_failure) : '?');
+  set('system-healthy', 'textContent', h ? seconds(h.healthy_for_s * 1e6) : '?');
+  set('system-subsystems', 'textContent', h ? `capture ${words(h.capture)} · encoder ${words(h.encoder)} · network ${words(h.network)}` : '?');
+}
+// Resume: one request; the board restarts into normal operation and the next polls show it.
+async function sendResume() {
+  if (resumeSent) return;
+  resumeSent = true;
+  set('system-resume', 'disabled', true);
+  set('system-resume-status', 'textContent', 'Restarting…');
+  try {
+    const response = await fetch('/api/health', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'resume' }), signal: AbortSignal.timeout(5000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Resume request failed.');
+    set('system-resume-status', 'textContent', 'Restarting into normal operation; this page updates by itself.');
+  } catch (error) {
+    resumeSent = false;
+    set('system-resume', 'disabled', false);
+    set('system-resume-status', 'textContent', error.message || 'Resume request failed.');
+  }
+}
+$('system-resume')?.addEventListener('click', sendResume);
 async function refreshSystem() {
   const get = async (url) => {
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
@@ -230,7 +272,10 @@ async function refreshSystem() {
     return response.json();
   };
   try {
-    const [metrics, ota, input] = await Promise.all([get('/api/metrics'), get('/api/ota').catch(() => null), get('/api/input').catch(() => null)]);
+    const [metrics, ota, input, health] = await Promise.all(['/api/metrics', '/api/ota', '/api/input', '/api/health'].map((url) => get(url).catch(() => null)));
+    renderHealth(health);
+    // Safe mode serves no metrics: the page still shows health and the update slot.
+    if (!metrics && health?.mode !== 'safe') throw new Error('/api/metrics');
     renderSystem(metrics, ota, input);
     set('system-status', 'textContent', `updated ${new Date().toLocaleTimeString()}`);
   } catch (error) {

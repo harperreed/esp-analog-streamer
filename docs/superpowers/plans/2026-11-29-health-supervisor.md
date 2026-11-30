@@ -1,11 +1,33 @@
 # Appliance health supervisor (audit R2 and R3)
 
 ## Now
-- Step: implement tasks 1 to 5 on the host and device build (no board needed)
+- Step: tasks 1 to 5 are done on branch `feat/health-supervisor`: host tests, device build and
+  the canonical check are green. No board has run this code.
 - Next: task 6, hardware acceptance on the office board when Doctor Biz plugs it in
-- Open: none
+- Open:
+  - Task 6 needs a way to hang the main task on purpose; no example does that yet.
+  - `scripts/encoder-fault-check` expects a latched terminal encoder; the supervisor now
+    reboots 5 s after it latches. Update the harness with the task 6 evidence.
+  - `esp_restart()` from the esp_timer task (the boot deadline) is unproven on hardware.
 - Approved: "Health supervisor (Recommended)", "Stay up, degraded (Recommended)", "Plan, then build (Recommended)" (2026-11-29, question tool). Scope: design, host-tested implementation, canonical check; stop before hardware.
 - Compactions: 0
+
+## As built (tasks 1 to 5)
+
+- The record is 16 explicit bytes (`BootRecord::encode`/`decode`, CRC-32), not a `repr(C)`
+  struct, so its layout does not depend on the compiler. The device keeps it in four
+  `AtomicU32` words in `.rtc_noinit` (checked with `nm` and `objdump -h`: address
+  0x50000000, 16 bytes, ALLOC only).
+- Resume and the 30-minute retry both restart with `safe_mode_retry`. An OTA from safe mode
+  (`planned`) also leaves the count one below the limit, so the new image boots normally.
+- Safe mode does not mark a pending OTA image valid.
+- Resume sets a flag; the main task restarts on its second poll after it. No thread.
+- `last_failure` is `null` in `/api/health` when no firmware reason was ever recorded. A panic
+  or watchdog reset shows only in `last_reset`.
+- `Inputs.boot_complete` is always true on the device, because the loop starts when the boot
+  ends. The esp_timer one-shot enforces the same `BOOT_DEADLINE_MS` during boot.
+- `net::supervise` stays as a thin loop for the `wifi-throughput` example, which runs without
+  the health supervisor and keeps its own `esp_restart`.
 
 ## Why
 
