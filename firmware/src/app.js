@@ -193,7 +193,7 @@ function renderSystem(metrics, ota, input) {
   set('system-boot', 'textContent', m.boot_token ? `${m.boot_token.slice(0, 8)}…` : '?');
   set('system-uptime', 'textContent', m.served_device_us != null ? seconds(m.served_device_us) : '?');
   set('system-slot', 'textContent', ota ? `${ota.running} (${ota.running_state.replaceAll('_', ' ')}${ota.validated ? ', validated' : ''}); next update goes to ${ota.update_slot}, ${kb(ota.update_slot_bytes)}` : '?');
-  set('system-ota', 'textContent', ota ? (ota.enabled ? 'enabled (POST /api/ota with the token)' : 'disabled: no ota_token in cfg.toml') : '?');
+  set('system-ota', 'textContent', ota ? (ota.enabled ? 'enabled (POST /api/ota with the token)' : 'disabled in this firmware build') : '?');
   set('system-gain', 'textContent', input ? `${input.gain_db} dB (0 to ${input.max_db} in ${input.step_db} dB steps)` : '?');
   set('system-format', 'textContent', settings.active_format ? `${settings.active_format.toUpperCase()}${settings.recognition_enabled ? ', recognition on' : ', recognition off'}` : '?');
   set('system-internal', 'textContent', c.internal_free != null ? `${kb(c.internal_free)} free, largest block ${kb(c.internal_largest)}, window low ${kb(c.internal_min_sum)}` : '?');

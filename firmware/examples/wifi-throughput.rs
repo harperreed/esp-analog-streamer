@@ -3,6 +3,8 @@
 
 // Throwaway diagnostic: scripts/flash --example wifi-throughput, then
 // scripts/wifi-throughput-check HOST --out NEW_REPORT.json. Restore production afterward.
+// It joins the network of the stored Wi-Fi record and cannot be set up itself: provision the
+// board with the production firmware first (docs/usb-setup.md).
 // Verify PSRAM initialized and static TX16/cache32, send46080/MSS1440 on UART first.
 
 use std::io;
@@ -15,7 +17,7 @@ use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use esp_shazam_core::stream_http::DeadlineWriter;
-use esp_shazam_firmware::{config, net, psram, socket_close, threads};
+use esp_shazam_firmware::{config, net, psram, socket_close, threads, wifi_config};
 
 const PORT: u16 = 8675;
 // Current quiet-input production delivery was approximately 133,480 B/s per peer.
@@ -27,19 +29,27 @@ const CHUNKS_PER_SECOND: u64 = 12;
 const WRITE_LIMIT: Duration = Duration::from_millis(8021);
 const TOTAL_LIMIT: Duration = Duration::from_secs(120);
 const ADMISSION_LIMIT: Duration = Duration::from_secs(20);
+const JOIN_LIMIT: Duration = Duration::from_secs(30);
 
 fn main() -> anyhow::Result<()> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     anyhow::ensure!(!config::CONFIG.shazam_enabled, "R26 requires Shazam off");
     let peripherals = Peripherals::take()?;
-    let wifi = net::start_wifi(
-        peripherals.modem,
-        EspSystemEventLoop::take()?,
-        EspDefaultNvsPartition::take()?,
-        config::CONFIG.wifi_ssid,
-        config::CONFIG.wifi_pass,
-    )?;
+    let nvs = EspDefaultNvsPartition::take()?;
+    let credentials = wifi_config::Store::open(nvs.clone())?
+        .load()?
+        .ok_or_else(|| anyhow::anyhow!("no stored Wi-Fi record; see docs/usb-setup.md"))?;
+    let mut wifi = net::open_station(peripherals.modem, EspSystemEventLoop::take()?, nvs)?;
+    wifi.join(&credentials)?;
+    let joined = Instant::now();
+    while wifi.address().is_none() {
+        anyhow::ensure!(
+            joined.elapsed() < JOIN_LIMIT,
+            "stored network not joined within 30 s"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let listener = TcpListener::bind(("0.0.0.0", PORT))?;
     listener.set_nonblocking(true)?;
     heap_snapshot("before_admission");

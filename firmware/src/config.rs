@@ -1,16 +1,10 @@
-// ABOUTME: Build-time settings from firmware/cfg.toml (gitignored): Wi-Fi, codec gain, the Shazam on/off flag, listen-policy timings.
-// ABOUTME: Defaults match the spec; cfg.toml.example lists every key.
+// ABOUTME: Build-time settings from firmware/cfg.toml (gitignored): codec gain, the update token, the Shazam on/off flag, listen-policy timings.
+// ABOUTME: Defaults match the spec; cfg.toml.example lists every key. Wi-Fi settings are not here: they arrive over USB (wifi_config.rs).
 
 use esp_shazam_core::policy::PolicyConfig;
 
 #[toml_cfg::toml_config]
 pub struct Config {
-    #[default("")]
-    wifi_ssid: &'static str,
-    #[default("")]
-    wifi_pass: &'static str,
-    #[default("esp-shazam")]
-    hostname: &'static str,
     // ES8388 PGA register value: 0 is 0 dB, right for line level (see codec::setup_line_in).
     #[default(0)]
     pga_gain: u8,

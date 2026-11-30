@@ -168,7 +168,7 @@ mod device {
                         esp_shazam_core::ota_image::hex(&description.elf_sha256)
                     ),
                 ),
-                Ok(Err(crate::ota::Refusal::Disabled)) => (403, error_json("over-the-air updates are disabled: no ota_token in cfg.toml")),
+                Ok(Err(crate::ota::Refusal::Disabled)) => (403, error_json("over-the-air updates are disabled in this firmware build")),
                 Ok(Err(crate::ota::Refusal::Token)) => (401, error_json("missing or wrong X-Ota-Token")),
                 Ok(Err(crate::ota::Refusal::Length)) => (411, error_json("Content-Length required")),
                 Ok(Err(crate::ota::Refusal::Busy)) => (409, error_json("another upload is in progress")),
