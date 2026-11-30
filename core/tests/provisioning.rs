@@ -619,6 +619,31 @@ fn a_scan_lists_each_network_and_ends_with_an_empty_result() {
 }
 
 #[test]
+fn access_points_of_one_network_are_listed_once_with_the_strongest_signal() {
+    let mut controller = unconfigured();
+    handle(&mut controller, Event::Command(Command::RequestScan));
+    // An office: one name on many access points, which must not crowd out the others.
+    let mut networks = vec![
+        network("Office", -70, true),
+        network("Guest", -80, false),
+        network("Office", -45, true),
+    ];
+    networks.extend((0..60).map(|_| network("Office", -75, true)));
+    networks.push(network("Home", -90, true));
+    // An open access point with a protected network's name does not make the network open.
+    networks.push(network("Guest", -85, true));
+    assert_eq!(
+        handle(&mut controller, Event::ScanFinished(networks)),
+        [
+            result(Rpc::Scan, &["Office", "-45", "YES"]),
+            result(Rpc::Scan, &["Guest", "-80", "YES"]),
+            result(Rpc::Scan, &["Home", "-90", "YES"]),
+            result(Rpc::Scan, &[]),
+        ]
+    );
+}
+
+#[test]
 fn a_scan_reports_at_most_32_networks_and_still_terminates_the_list() {
     let mut controller = unconfigured();
     handle(&mut controller, Event::Command(Command::RequestScan));

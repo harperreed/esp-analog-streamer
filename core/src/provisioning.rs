@@ -547,16 +547,26 @@ fn bounded_url(url: String) -> Option<String> {
     (url.len() <= MAX_URL_BYTES).then_some(url)
 }
 
-/// One result per network and then the empty result that ends the list.
+/// One result per network name and then the empty result that ends the list. A name heard from
+/// several access points is listed once, with its strongest signal, and as protected when any
+/// of them asks for a password.
 fn scan_replies(networks: &[Network], actions: &mut Vec<Action>) {
-    let listed = networks
-        .iter()
-        .filter(|network| (1..=MAX_SSID_BYTES).contains(&network.ssid.len()))
-        .take(MAX_SCAN_RESULTS);
+    let mut listed: Vec<Network> = Vec::new();
+    for network in networks {
+        if !(1..=MAX_SSID_BYTES).contains(&network.ssid.len()) {
+            continue;
+        }
+        if let Some(seen) = listed.iter_mut().find(|seen| seen.ssid == network.ssid) {
+            seen.rssi = seen.rssi.max(network.rssi);
+            seen.auth_required |= network.auth_required;
+        } else if listed.len() < MAX_SCAN_RESULTS {
+            listed.push(network.clone());
+        }
+    }
     for network in listed {
         let auth = if network.auth_required { "YES" } else { "NO" };
         actions.push(scan_result(vec![
-            network.ssid.clone(),
+            network.ssid,
             network.rssi.to_string(),
             auth.to_owned(),
         ]));
