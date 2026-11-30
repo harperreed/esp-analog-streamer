@@ -166,6 +166,8 @@ pub enum Mode {
     Normal,
     /// Wi-Fi, mDNS and the reduced web server only: the board stays reachable for an update.
     Safe,
+    /// No Wi-Fi credentials are stored: the board waits for USB setup and runs nothing else.
+    Setup,
 }
 
 impl Mode {
@@ -173,7 +175,18 @@ impl Mode {
         match self {
             Mode::Normal => "normal",
             Mode::Safe => "safe",
+            Mode::Setup => "setup",
         }
+    }
+}
+
+/// How this boot starts. `recorded` is what [`classify_boot`] selected. Setup comes first: safe
+/// mode needs Wi-Fi, so a board without credentials waits for them whatever its record says.
+pub fn boot_mode(recorded: Mode, provisioned: bool) -> Mode {
+    if provisioned {
+        recorded
+    } else {
+        Mode::Setup
     }
 }
 
@@ -390,6 +403,11 @@ impl Supervisor {
     /// continuous health; the caller stores the record when it changed.
     pub fn tick(&mut self, now_ms: u64, inputs: Inputs, record: &mut BootRecord) -> Verdict {
         let since_start = now_ms.saturating_sub(self.started_ms);
+        if self.mode == Mode::Setup {
+            // Waiting for a person is not a fault and not a healthy runtime: no deadline runs,
+            // and the failure count is neither raised nor cleared.
+            return Verdict::Feed;
+        }
         if self.mode == Mode::Safe {
             return if since_start >= SAFE_MODE_RETRY_MS {
                 Verdict::Restart(Reason::SafeModeRetry)
@@ -447,9 +465,11 @@ pub struct Status {
     pub mode: Mode,
     pub record: BootRecord,
     pub healthy_for_s: u64,
-    /// `None` in safe mode, where neither runs.
+    /// `None` in safe mode and in setup mode, where neither runs.
     pub media: Option<(Capture, Encoder)>,
     pub network_up: bool,
+    /// Whether Wi-Fi credentials are stored. Improv Serial's "current state" reports the same fact.
+    pub provisioned: bool,
 }
 
 /// The `/api/health` body. Every value is a number or a fixed word, so nothing needs escaping.
@@ -463,7 +483,7 @@ pub fn status_json(status: &Status) -> String {
         (capture.as_str(), encoder.as_str())
     });
     format!(
-        "{{\"mode\":\"{}\",\"boot_count\":{},\"consecutive_failures\":{},\"last_reset\":\"{}\",\"last_failure\":{},\"healthy_for_s\":{},\"capture\":\"{}\",\"encoder\":\"{}\",\"network\":\"{}\"}}",
+        "{{\"mode\":\"{}\",\"boot_count\":{},\"consecutive_failures\":{},\"last_reset\":\"{}\",\"last_failure\":{},\"healthy_for_s\":{},\"capture\":\"{}\",\"encoder\":\"{}\",\"network\":\"{}\",\"provisioned\":{}}}",
         status.mode.as_str(),
         record.boot_count,
         record.consecutive_failures,
@@ -473,6 +493,7 @@ pub fn status_json(status: &Status) -> String {
         capture,
         encoder,
         if status.network_up { "up" } else { "down" },
+        status.provisioned,
     )
 }
 
@@ -999,13 +1020,15 @@ mod tests {
             healthy_for_s: 412,
             media: Some((Capture::Ok, Encoder::Healthy)),
             network_up: true,
+            provisioned: true,
         };
         assert_eq!(
             status_json(&status),
             concat!(
                 r#"{"mode":"normal","boot_count":7,"consecutive_failures":0,"#,
                 r#""last_reset":"software","last_failure":"encoder_terminal","#,
-                r#""healthy_for_s":412,"capture":"ok","encoder":"healthy","network":"up"}"#
+                r#""healthy_for_s":412,"capture":"ok","encoder":"healthy","network":"up","#,
+                r#""provisioned":true}"#
             )
         );
         let value: serde_json::Value = serde_json::from_str(&status_json(&status)).unwrap();
@@ -1024,15 +1047,83 @@ mod tests {
             healthy_for_s: 0,
             media: None,
             network_up: false,
+            provisioned: true,
         };
         assert_eq!(
             status_json(&status),
             concat!(
                 r#"{"mode":"safe","boot_count":1,"consecutive_failures":3,"#,
                 r#""last_reset":"task_wdt","last_failure":null,"#,
-                r#""healthy_for_s":0,"capture":"off","encoder":"off","network":"down"}"#
+                r#""healthy_for_s":0,"capture":"off","encoder":"off","network":"down","#,
+                r#""provisioned":true}"#
             )
         );
+    }
+
+    #[test]
+    fn status_json_in_setup_mode_reports_an_unprovisioned_board() {
+        let status = Status {
+            mode: Mode::Setup,
+            record: BootRecord::fresh(ResetReason::PowerOn),
+            healthy_for_s: 0,
+            media: None,
+            network_up: false,
+            provisioned: false,
+        };
+        assert_eq!(
+            status_json(&status),
+            concat!(
+                r#"{"mode":"setup","boot_count":1,"consecutive_failures":0,"#,
+                r#""last_reset":"power_on","last_failure":null,"#,
+                r#""healthy_for_s":0,"capture":"off","encoder":"off","network":"down","#,
+                r#""provisioned":false}"#
+            )
+        );
+    }
+
+    #[test]
+    fn a_board_without_credentials_boots_into_setup_whatever_the_record_says() {
+        for recorded in [Mode::Normal, Mode::Safe] {
+            assert_eq!(boot_mode(recorded, false), Mode::Setup);
+            assert_eq!(boot_mode(recorded, true), recorded);
+        }
+        // Three failed boots select safe mode, and still the unprovisioned board waits for setup.
+        let (_, recorded) =
+            classify_boot(&record(FAILURE_LIMIT, None).encode(), ResetReason::Panic);
+        assert_eq!(recorded, Mode::Safe);
+        assert_eq!(boot_mode(recorded, false), Mode::Setup);
+    }
+
+    #[test]
+    fn waiting_for_setup_is_healthy_for_as_long_as_it_takes() {
+        let mut supervisor = Supervisor::new(Mode::Setup, 0);
+        let mut record = record(2, None);
+        let kept = record;
+        // No capture, no encoder, no network and an unfinished boot, for a week.
+        let waiting = Inputs {
+            boot_complete: false,
+            capture: Capture::RebootRequested,
+            encoder: Encoder::Stopped,
+            network_up: false,
+        };
+        for now in [
+            0,
+            BOOT_DEADLINE_MS,
+            NETWORK_GRACE_MS,
+            SAFE_MODE_RETRY_MS,
+            7 * 24 * 3_600_000,
+        ] {
+            assert_eq!(supervisor.tick(now, waiting, &mut record), Verdict::Feed);
+            // A trial's network does not make the wait a healthy runtime.
+            let trial = Inputs {
+                network_up: true,
+                ..waiting
+            };
+            assert_eq!(supervisor.tick(now, trial, &mut record), Verdict::Feed);
+            assert_eq!(supervisor.healthy_for_ms(now), 0);
+        }
+        // Nothing is counted or cleared: the record is what the boot left.
+        assert_eq!(record, kept);
     }
 
     #[test]
