@@ -17,7 +17,9 @@
 - **Approval.** On 2026-11-30 Doctor Biz chose "runtime provisioning and browser installer" as the next item and said "yep. let's do that". Scope: start this plan.
 - **Order.** Tasks 1 to 3 give runtime provisioning on the A1S and come first. Task 4 (the S3 port) is a separate P1 item on Doctor Biz's list; Tasks 5 to 7 follow.
 - **Worktree.** Work happens in `.worktrees/provisioning` on `feat/runtime-provisioning`. This replaces the "Use this branch" constraint below.
-- **Current task.** Task 1.
+- **Done.** Task 1 and the core half of Task 2 (`core/src/improv.rs`, `provisioning.rs`, `wifi_config.rs`). `scripts/check` passed every stage on dce6b40. The Improv fuzz target ran 656,796 inputs in 60 s with no crash, using the pinned nightly directly; `scripts/fuzz-host` itself was not run because it uses `mise exec`.
+- **Current task.** Task 2 firmware store, then Task 3.
+- **Decision: credentials ride the restart in RTC memory.** A running board that receives new credentials replies "provisioning", keeps them in RTC no-init memory with a CRC, and restarts into setup mode through `health::restart(Reason::Planned)`. Setup mode tries them once and wipes the RTC copy. The person types the password once. This replaces Task 3's "store only the marker; the client resends" step. Nothing unvalidated reaches flash.
 - **Hardware.** The A1S at 192.168.23.154 runs production image fdf2806e with compiled-in credentials. It needs one USB provisioning step after Task 3. Ask Doctor Biz before that flash.
 
 ## Fit with the health supervisor (merged 2026-11-30, `docs/superpowers/plans/2026-11-29-health-supervisor.md`)
@@ -72,12 +74,12 @@ All new commands below are implementation deliverables, not commands already ava
 
 **Interfaces:** `improv::Decoder::push(&mut self, byte: u8) -> Option<Result<Command, DecodeError>>`; `improv::encode(response: &Response) -> Result<Vec<u8>, EncodeError>`. `provisioning::Credentials::new(ssid: &str, password: &str) -> Result<Credentials, CredentialError>` owns private strings and exposes redacted Debug. `provisioning::Controller::handle(&mut self, event: Event) -> Vec<Action>` is pure logic. Firmware supplies transport, connection, persistence and time events; the controller produces replies and actions rather than accessing peripherals.
 
-- [ ] Write failing tests: split every legal packet at every byte; feed log noise, oversized/invalid packets, a bad checksum and a later valid packet. Assert recovery, bounded memory, exact checksum and response bytes. Test byte values 0x00, 0x0A and 0x0D without text conversion.
-- [ ] Write state tests: initial setup, already configured, invalid UTF-8/NUL, SSID over 32 bytes, password over 64 bytes, timeout, failed replacement, persistence failure, repeated requests and unknown command. Assert Debug and every error omit credentials. Do not derive Debug for command variants containing passwords.
-- [ ] Run `cargo test -p esp-shazam-core --test improv --test provisioning`; retain the expected missing-module RED result.
-- [ ] Implement protocol v1 from the official serial specification. Bound frames to the one-byte payload limit and abandon an incomplete frame after one second of inactivity. Support Wi-Fi settings, current state, device information and network scan requests; unknown optional commands get the standard unknown-command error. Bound scan results to 32 entries and terminate the response list. Limit a connection trial to 30 seconds; report failure without a committed configuration change.
-- [ ] Run the tests GREEN, then `scripts/fuzz-host` with the new target included. Review action ordering: success cannot precede connection and persistence; callbacks for a superseded trial cannot commit credentials.
-- [ ] Review and commit this unit with named files only.
+- [x] Write failing tests: split every legal packet at every byte; feed log noise, oversized/invalid packets, a bad checksum and a later valid packet. Assert recovery, bounded memory, exact checksum and response bytes. Test byte values 0x00, 0x0A and 0x0D without text conversion.
+- [x] Write state tests: initial setup, already configured, invalid UTF-8/NUL, SSID over 32 bytes, password over 64 bytes, timeout, failed replacement, persistence failure, repeated requests and unknown command. Assert Debug and every error omit credentials. Do not derive Debug for command variants containing passwords.
+- [x] Run `cargo test -p esp-shazam-core --test improv --test provisioning`; retain the expected missing-module RED result.
+- [x] Implement protocol v1 from the official serial specification. Bound frames to the one-byte payload limit and abandon an incomplete frame after one second of inactivity. Support Wi-Fi settings, current state, device information and network scan requests; unknown optional commands get the standard unknown-command error. Bound scan results to 32 entries and terminate the response list. Limit a connection trial to 30 seconds; report failure without a committed configuration change.
+- [x] Run the tests GREEN, then `scripts/fuzz-host` with the new target included. Review action ordering: success cannot precede connection and persistence; callbacks for a superseded trial cannot commit credentials.
+- [x] Review and commit this unit with named files only.
 
 ### Task 2: Persist configuration without erasing working credentials
 
