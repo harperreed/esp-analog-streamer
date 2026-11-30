@@ -2,13 +2,13 @@
 // ABOUTME: task's watchdog subscription and the boot deadline. The decisions live in core::appliance_health.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::time::Duration;
 
 use esp_idf_svc::sys::{self, esp};
 use esp_shazam_core::appliance_health::{
-    classify_boot, BootRecord, Inputs, Mode, Reason, ResetReason, Supervisor, Verdict,
-    BOOT_DEADLINE_MS, RECORD_BYTES,
+    self, classify_boot, BootRecord, Capture, Encoder, Inputs, Mode, Reason, ResetReason, Status,
+    Supervisor, Verdict, BOOT_DEADLINE_MS, RECORD_BYTES,
 };
 
 use crate::net::{LinkSupervisor, WifiStation};
@@ -22,6 +22,14 @@ static RECORD: [AtomicU32; RECORD_BYTES / 4] = [const { AtomicU32::new(0) }; REC
 /// Set by the first `restart` call. From then on nobody feeds the watchdog or rewrites the record.
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 static BOOT_DEADLINE: AtomicPtr<sys::esp_timer> = AtomicPtr::new(std::ptr::null_mut());
+/// This boot's mode: 0 normal, 1 safe.
+static MODE: AtomicU8 = AtomicU8::new(0);
+/// The supervisor's last observation for `/api/health`: capture code, encoder code << 8,
+/// network up << 16.
+static OBSERVED: AtomicU32 = AtomicU32::new(0);
+static HEALTHY_FOR_S: AtomicU32 = AtomicU32::new(0);
+/// The operator asked safe mode to end; the main task restarts.
+static RESUME: AtomicBool = AtomicBool::new(false);
 
 /// How often the main task looks at the appliance. The watchdog allows ten of these.
 const POLL: Duration = Duration::from_secs(1);
@@ -68,6 +76,7 @@ fn reset_reason() -> ResetReason {
 pub fn begin() -> Mode {
     let (record, mode) = classify_boot(&load(), reset_reason());
     store(&record);
+    MODE.store(u8::from(mode == Mode::Safe), Ordering::Relaxed);
     log::info!(
         "health: boot mode={} boot_count={} consecutive_failures={} last_reset={} last_failure={}",
         mode.as_str(),
@@ -78,6 +87,38 @@ pub fn begin() -> Mode {
     );
     arm_boot_deadline();
     mode
+}
+
+pub fn mode() -> Mode {
+    if MODE.load(Ordering::Relaxed) == 0 {
+        Mode::Normal
+    } else {
+        Mode::Safe
+    }
+}
+
+/// Asks the main task to leave safe mode. For an httpd handler: it returns at once, and the
+/// restart follows a poll later so the handler's answer gets out first.
+pub fn request_resume() {
+    RESUME.store(true, Ordering::Relaxed);
+}
+
+/// The `GET /api/health` body. Reads atomics and the record only: safe on httpd's task.
+pub fn status_json() -> String {
+    let observed = OBSERVED.load(Ordering::Relaxed);
+    let mode = mode();
+    appliance_health::status_json(&Status {
+        mode,
+        record: current(),
+        healthy_for_s: u64::from(HEALTHY_FOR_S.load(Ordering::Relaxed)),
+        media: (mode == Mode::Normal).then(|| {
+            (
+                Capture::from_code(observed as u8),
+                Encoder::from_code((observed >> 8) as u8),
+            )
+        }),
+        network_up: observed >> 16 != 0,
+    })
 }
 
 /// The only way this firmware restarts the board. It records why, stops the main task from
@@ -143,11 +184,13 @@ fn now_ms() -> u64 {
 /// watchdog, which panics and resets the board when it is not fed for its timeout
 /// (CONFIG_ESP_TASK_WDT_TIMEOUT_S), and the boot deadline ends. Once a second it keeps the link
 /// up, asks the supervisor about capture, the encoder and the network, and feeds the watchdog
-/// only on its say-so. Nothing in the loop may block for seconds: every read is an atomic or a
-/// non-blocking driver query.
-pub fn supervise(station: WifiStation) -> ! {
+/// only on its say-so. In safe mode capture and the encoder do not run and are not judged.
+/// Nothing in the loop may block for seconds: every read is an atomic or a non-blocking driver
+/// query.
+pub fn supervise(station: WifiStation, mode: Mode) -> ! {
     let mut link = LinkSupervisor::new(station);
-    let mut supervisor = Supervisor::new(Mode::Normal, now_ms());
+    let mut supervisor = Supervisor::new(mode, now_ms());
+    let mut resume_seen = false;
     // SAFETY: NULL subscribes the calling task; ESP-IDF's startup initialized the watchdog.
     if let Err(error) = esp!(unsafe { sys::esp_task_wdt_add(std::ptr::null_mut()) }) {
         log::error!("health: main task not watched: {error}");
@@ -155,19 +198,46 @@ pub fn supervise(station: WifiStation) -> ! {
     cancel_boot_deadline();
     loop {
         std::thread::sleep(POLL);
+        let (capture, encoder) = match mode {
+            Mode::Normal => (
+                crate::audio_in::capture_state(),
+                crate::stream::encoder_state(),
+            ),
+            Mode::Safe => (Capture::Ok, Encoder::Healthy),
+        };
         let inputs = Inputs {
             boot_complete: true,
-            capture: crate::audio_in::capture_state(),
-            encoder: crate::stream::encoder_state(),
+            capture,
+            encoder,
             network_up: link.poll(),
         };
+        OBSERVED.store(
+            u32::from(capture.code())
+                | u32::from(encoder.code()) << 8
+                | u32::from(inputs.network_up) << 16,
+            Ordering::Relaxed,
+        );
         // Another task is inside `restart`: starve the watchdog so a hung esp_restart still resets.
         if RESTARTING.load(Ordering::SeqCst) {
             continue;
         }
+        if RESUME.load(Ordering::Relaxed) {
+            // One poll after the request, so the handler's answer has left the board.
+            if resume_seen {
+                log::warn!("health: leaving safe mode on request");
+                restart(Reason::SafeModeRetry)
+            }
+            resume_seen = true;
+        }
         let kept = current();
         let mut record = kept;
-        match supervisor.tick(now_ms(), inputs, &mut record) {
+        let now = now_ms();
+        let verdict = supervisor.tick(now, inputs, &mut record);
+        HEALTHY_FOR_S.store(
+            (supervisor.healthy_for_ms(now) / 1_000) as u32,
+            Ordering::Relaxed,
+        );
+        match verdict {
             Verdict::Feed => {
                 // `restart` on another task owns the record once it has begun. A store that
                 // slips into the instant after this check could drop that restart's reason;
