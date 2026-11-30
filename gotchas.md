@@ -1542,3 +1542,11 @@ after a 104-frame catch-up skip and multi-second writable waits. A selected
 group follower resolves through its coordinator, so testing a saved Play:5
 target does not prove direct Play:5 transport. Preserve and restore topology
 when an explicitly approved standalone comparison changes that grouping.
+
+## Private evidence does not live under target/ — 2026-11-29
+
+`target/kata-hardening/` (raw UART, soaks, private cfg copies, the factory flash
+backup) vanished with `target/` between 2026-11-12 and 2026-11-29; cause unknown.
+Keep private evidence in `../esp-shazam-evidence/` beside the repo, outside any build
+directory and outside `git clean -x`. Older docs still cite `target/kata-hardening/`
+paths; those files no longer exist.
