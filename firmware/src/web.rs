@@ -74,6 +74,22 @@ mod device {
         Ok(())
     }
 
+    /// Hardware acceptance only: each route sets one diagnostic request for the main task.
+    #[cfg(feature = "health-probe")]
+    fn register_health_probe(server: &mut EspHttpServer<'static>) -> Result<()> {
+        for (path, code) in [
+            ("/api/health-probe/hang", 1u8),
+            ("/api/health-probe/fail", 2),
+            ("/api/health-probe/encoder", 3),
+        ] {
+            server.fn_handler::<anyhow::Error, _>(path, Method::Get, move |request| {
+                crate::health::PROBE.store(code, std::sync::atomic::Ordering::Relaxed);
+                json(request, 202, &JSON, br#"{"accepted":true}"#)
+            })?;
+        }
+        Ok(())
+    }
+
     /// The safe-mode server: the System page, the health record with Resume, and over-the-air
     /// updates. Nothing here touches capture, the stream or Sonos, which safe mode never starts.
     /// Keep the returned server alive: dropping it stops serving.
@@ -88,6 +104,8 @@ mod device {
             register_page(&mut server, path, content_type, body)?;
         }
         register_health(&mut server)?;
+        #[cfg(feature = "health-probe")]
+        register_health_probe(&mut server)?;
         register_ota(&mut server)?;
         server.fn_handler::<anyhow::Error, _>("/api/health", Method::Post, |mut request| {
             let socket = RequestSocket::of(&mut request)?;
@@ -233,6 +251,8 @@ mod device {
         })?;
         register_queue(&mut server, sonos.clone())?;
         register_health(&mut server)?;
+        #[cfg(feature = "health-probe")]
+        register_health_probe(&mut server)?;
         register_ota(&mut server)?;
         let gain_status = input.clone();
         server.fn_handler::<anyhow::Error, _>("/api/input", Method::Get, move |request| {

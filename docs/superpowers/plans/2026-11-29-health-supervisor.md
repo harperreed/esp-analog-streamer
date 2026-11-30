@@ -1,16 +1,11 @@
 # Appliance health supervisor (audit R2 and R3)
 
 ## Now
-- Step: tasks 1 to 5 are done on branch `feat/health-supervisor`: host tests, device build and
-  the canonical check are green. No board has run this code.
-- Next: task 6, hardware acceptance on the office board when Doctor Biz plugs it in
-- Open:
-  - Task 6 needs a way to hang the main task on purpose; no example does that yet.
-  - `scripts/encoder-fault-check` expects a latched terminal encoder; the supervisor now
-    reboots 5 s after it latches. Update the harness with the task 6 evidence.
-  - `esp_restart()` from the esp_timer task (the boot deadline) is unproven on hardware.
-- Approved: "Health supervisor (Recommended)", "Stay up, degraded (Recommended)", "Plan, then build (Recommended)" (2026-11-29, question tool). Scope: design, host-tested implementation, canonical check; stop before hardware.
-- Compactions: 0
+- Step: done through task 6. Hardware acceptance passed on the A1S at 192.168.23.154 (docs/audit-evidence/2026-11-29/health-supervisor.md); the board runs production image fdf2806e.
+- Next: merge to main on Doctor Biz's word. Follow-ups: change scripts/encoder-fault-check's expectation; a way to test the 120 s boot deadline.
+- Open: none
+- Approved: "Health supervisor (Recommended)", "Stay up, degraded (Recommended)", "Plan, then build (Recommended)" (2026-11-29, question tool); "yes please" to flashing the board and running the acceptance tests (2026-11-29).
+- Compactions: 1
 
 ## As built (tasks 1 to 5)
 

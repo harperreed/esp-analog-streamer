@@ -1565,3 +1565,7 @@ minutes clear the count; a power cycle clears the record. Hardware fault runs co
 forced reboots inside five minutes leave the board in safe mode, and a latched terminal encoder
 now reboots after 5 s, which `scripts/encoder-fault-check` does not expect yet. No board has
 run this code (plan `2026-11-29-health-supervisor.md`, task 6).
+
+Opening the UART resets this board as a power-on, which clears the RTC boot record.
+Test the health record over HTTP (`/api/health`, the `health-probe` feature's
+`/api/health-probe/{hang,fail,encoder}` routes), never through a fresh serial session.

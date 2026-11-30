@@ -31,6 +31,11 @@ static HEALTHY_FOR_S: AtomicU32 = AtomicU32::new(0);
 /// The operator asked safe mode to end; the main task restarts.
 static RESUME: AtomicBool = AtomicBool::new(false);
 
+/// Diagnostic requests from the `health-probe` routes: 1 hangs the main task, 2 restarts as a
+/// counted failure, 3 reports the encoder as stopped. Absent from normal firmware.
+#[cfg(feature = "health-probe")]
+pub static PROBE: AtomicU8 = AtomicU8::new(0);
+
 /// How often the main task looks at the appliance. The watchdog allows ten of these.
 const POLL: Duration = Duration::from_secs(1);
 
@@ -204,6 +209,23 @@ pub fn supervise(station: WifiStation, mode: Mode) -> ! {
                 crate::stream::encoder_state(),
             ),
             Mode::Safe => (Capture::Ok, Encoder::Healthy),
+        };
+        #[cfg(feature = "health-probe")]
+        let encoder = match PROBE.load(Ordering::Relaxed) {
+            1 => {
+                log::error!(
+                    "health-probe: hanging the main task; the watchdog must reset the board"
+                );
+                loop {
+                    std::thread::sleep(Duration::from_secs(60));
+                }
+            }
+            2 => {
+                log::error!("health-probe: forced capture_stalled restart");
+                restart(Reason::CaptureStalled)
+            }
+            3 => Encoder::Stopped,
+            _ => encoder,
         };
         let inputs = Inputs {
             boot_complete: true,
