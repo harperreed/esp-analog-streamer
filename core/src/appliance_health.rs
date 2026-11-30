@@ -73,9 +73,19 @@ impl Reason {
         }
     }
 
-    /// Every reason is a failure except the two deliberate ones.
+    /// A failure counts toward safe mode. The two deliberate reasons do not, and neither does
+    /// a network outage: the board restarts to clear a stuck driver, but an absent access
+    /// point says nothing against this board.
     pub fn is_failure(self) -> bool {
-        !matches!(self, Reason::SafeModeRetry | Reason::Planned)
+        !matches!(
+            self,
+            Reason::SafeModeRetry | Reason::Planned | Reason::NetworkLost
+        )
+    }
+
+    /// A deliberate restart leaves safe mode one failure from returning.
+    fn leaves_safe_mode(self) -> bool {
+        matches!(self, Reason::SafeModeRetry | Reason::Planned)
     }
 }
 
@@ -243,8 +253,11 @@ impl BootRecord {
         if reason.is_failure() {
             self.consecutive_failures = self.consecutive_failures.saturating_add(1);
             self.last_failure = Some(reason);
-        } else {
+        } else if reason.leaves_safe_mode() {
             self.consecutive_failures = self.consecutive_failures.min(FAILURE_LIMIT - 1);
+        } else {
+            // Recorded for the System page; the count is untouched.
+            self.last_failure = Some(reason);
         }
     }
 }
@@ -696,6 +709,25 @@ mod tests {
             ResetReason::Software,
         );
         assert_eq!(next.boot_count, u32::MAX);
+    }
+
+    #[test]
+    fn a_network_outage_restarts_without_counting_toward_safe_mode() {
+        // An AP that is away for an hour is not a fault of this board: three ten-minute
+        // restarts must not park a working appliance in safe mode for thirty more minutes.
+        let mut kept = record(0, None);
+        for _ in 0..5 {
+            kept.request_restart(Reason::NetworkLost);
+            assert_eq!(kept.last_failure, Some(Reason::NetworkLost));
+            let (next, mode) = classify_boot(&kept.encode(), ResetReason::Software);
+            assert_eq!(next.consecutive_failures, 0);
+            assert_eq!(mode, Mode::Normal);
+            kept = next;
+        }
+        // It does not forgive real failures either.
+        let mut failing = record(2, None);
+        failing.request_restart(Reason::NetworkLost);
+        assert_eq!(failing.consecutive_failures, 2);
     }
 
     #[test]

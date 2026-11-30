@@ -62,6 +62,8 @@ stack. No new thread and no new RAM.
   - Encoder: `Terminal` or a stopped encoder thread for 5 s gives
     `Reason::EncoderTerminal`.
   - Network: no address for 10 minutes gives `Reason::NetworkLost`.
+    It restarts the board but does not count toward safe mode: an absent access
+    point says nothing against this board (review change, 2026-11-29).
   - Healthy for 5 continuous minutes clears `consecutive_failures`.
   - In `Mode::Safe` the verdict is always `Feed` for 30 minutes, then
     `Restart(Reason::SafeModeRetry)`, which boots normally with the counter set to
