@@ -2,7 +2,10 @@
 // ABOUTME: Checks that a rejected record never yields credentials and that no error prints stored bytes.
 
 use esp_shazam_core::provisioning::{CredentialError, Credentials};
-use esp_shazam_core::wifi_config::{decode, encode, ConfigError, MAX_RECORD_BYTES, VERSION};
+use esp_shazam_core::wifi_config::{
+    carry_decode, carry_encode, decode, encode, from_text, to_text, ConfigError, CARRY_BYTES,
+    MAX_RECORD_BYTES, MAX_TEXT_BYTES, VERSION,
+};
 
 const SSID: &str = "HomeNetwork-5f3a";
 const PASSWORD: &str = "hunter2-very-secret";
@@ -176,5 +179,116 @@ fn arbitrary_bytes_never_panic_and_never_exceed_the_limits() {
                 assert_eq!(encode(&credentials), bytes[..length]);
             }
         }
+    }
+}
+
+#[test]
+fn the_text_form_is_the_record_in_lowercase_hex() {
+    let credentials = Credentials::new("net", "pass").unwrap();
+    // 01, 03 "net", 04 "pass".
+    assert_eq!(to_text(&credentials), "01036e65740470617373");
+    assert_eq!(from_text("01036e65740470617373"), Ok(credentials));
+    // An open network's zero length byte is two digits, never a terminator.
+    let open = Credentials::new("net", "").unwrap();
+    assert_eq!(to_text(&open), "01036e657400");
+    assert_eq!(from_text(&to_text(&open)), Ok(open));
+}
+
+#[test]
+fn the_text_form_round_trips_at_the_limits_and_holds_no_nul() {
+    assert_eq!(MAX_TEXT_BYTES, 2 * MAX_RECORD_BYTES);
+    let largest = Credentials::new(&"\u{1F3B5}".repeat(8), &"\u{1F3B5}".repeat(16)).unwrap();
+    let text = to_text(&largest);
+    assert_eq!(text.len(), MAX_TEXT_BYTES);
+    assert!(text.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(from_text(&text), Ok(largest));
+}
+
+#[test]
+fn text_that_is_not_one_whole_hex_record_is_rejected() {
+    let good = to_text(&Credentials::new(SSID, PASSWORD).unwrap());
+    assert_eq!(from_text(""), Err(ConfigError::Truncated));
+    assert_eq!(from_text(&good[..good.len() - 1]), Err(ConfigError::NotHex));
+    assert_eq!(
+        from_text(&good[..good.len() - 2]),
+        Err(ConfigError::Truncated)
+    );
+    assert_eq!(
+        from_text(&good.to_uppercase()),
+        Ok(Credentials::new(SSID, PASSWORD).unwrap())
+    );
+    for bad in ["zz", "0g", " 01", "01 ", "+1", "0\u{1F3B5}"] {
+        assert_eq!(from_text(bad), Err(ConfigError::NotHex), "{bad:?}");
+    }
+    // Oversized text is refused by its length, before any digit is read.
+    assert_eq!(
+        from_text(&"0".repeat(MAX_TEXT_BYTES + 2)),
+        Err(ConfigError::TrailingData)
+    );
+    assert_eq!(
+        format!("{}", ConfigError::NotHex),
+        "stored Wi-Fi record is not hexadecimal"
+    );
+    assert_eq!(
+        from_text(&format!("{good}00")),
+        Err(ConfigError::TrailingData)
+    );
+}
+
+#[test]
+fn carried_credentials_round_trip_in_a_fixed_checked_block() {
+    assert_eq!(CARRY_BYTES, 108);
+    assert_eq!(CARRY_BYTES % 4, 0);
+    for (ssid, password) in [
+        ("s".to_string(), String::new()),
+        (SSID.to_string(), PASSWORD.to_string()),
+        ("s".repeat(32), "p".repeat(64)),
+    ] {
+        let credentials = Credentials::new(&ssid, &password).unwrap();
+        let block = carry_encode(&credentials);
+        assert_eq!(&block[..4], b"WCR1");
+        assert_eq!(carry_decode(&block), Some(credentials));
+    }
+}
+
+#[test]
+fn memory_that_carry_encode_did_not_write_holds_no_credentials() {
+    // Erased, wiped and power-on patterns.
+    for fill in [0x00u8, 0xFF, 0xA5] {
+        assert_eq!(carry_decode(&[fill; CARRY_BYTES]), None);
+    }
+    let block = carry_encode(&Credentials::new(SSID, PASSWORD).unwrap());
+    // Any single flipped bit fails the checksum or the magic.
+    for index in 0..CARRY_BYTES {
+        for bit in 0..8 {
+            let mut damaged = block;
+            damaged[index] ^= 1 << bit;
+            assert_eq!(carry_decode(&damaged), None, "byte {index} bit {bit}");
+        }
+    }
+}
+
+#[test]
+fn a_checked_block_with_a_bad_record_holds_no_credentials() {
+    // A valid magic and checksum around a record that breaks the rules: wrong length, wrong
+    // version, an empty network name.
+    let good = encode(&Credentials::new(SSID, PASSWORD).unwrap());
+    let mut wrong_version = good.clone();
+    wrong_version[0] = 2;
+    let cases = [
+        (good.len() as u8 - 1, good.clone()),
+        (good.len() as u8 + 1, good.clone()),
+        (0xFFu8, good.clone()),
+        (wrong_version.len() as u8, wrong_version),
+        (3, vec![VERSION, 0, 0]),
+    ];
+    for (length, record) in cases {
+        let mut block = [0u8; CARRY_BYTES];
+        block[..4].copy_from_slice(b"WCR1");
+        block[4] = length;
+        block[5..5 + record.len()].copy_from_slice(&record);
+        let checksum = crc32fast::hash(&block[..CARRY_BYTES - 4]);
+        block[CARRY_BYTES - 4..].copy_from_slice(&checksum.to_le_bytes());
+        assert_eq!(carry_decode(&block), None, "length {length}");
     }
 }
