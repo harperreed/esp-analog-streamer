@@ -32,6 +32,10 @@ impl CaptureHealth {
             reboot: false,
         }
     }
+    /// True from a restart request until frames advance again or the reboot is requested.
+    pub fn recovering(&self) -> bool {
+        self.restarting && !self.reboot
+    }
     /// Supply monotonic milliseconds and the latest wrapping captured-frame count.
     /// New progress at a deadline wins over a fault; restart receives a full recovery period
     /// from the observation that requests it, even if observation was delayed.
@@ -106,6 +110,19 @@ mod tests {
         assert_eq!(health.observe(1_150, 8), Action::None);
         assert_eq!(health.observe(1_249, 8), Action::None);
         assert_eq!(health.observe(1_250, 8), Action::Restart);
+    }
+    #[test]
+    fn recovering_spans_restart_request_to_progress_or_reboot() {
+        let mut health = health();
+        assert!(!health.recovering());
+        assert_eq!(health.observe(1_100, 7), Action::Restart);
+        assert!(health.recovering());
+        assert_eq!(health.observe(1_120, 8), Action::None);
+        assert!(!health.recovering());
+        assert_eq!(health.observe(1_220, 8), Action::Restart);
+        assert_eq!(health.observe(1_270, 8), Action::Reboot);
+        // Reboot is its own state: the restart is no longer in progress.
+        assert!(!health.recovering());
     }
     #[test]
     fn counter_wrap_counts_as_progress() {

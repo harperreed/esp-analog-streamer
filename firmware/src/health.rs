@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use esp_idf_svc::sys::{self, esp};
 use esp_shazam_core::appliance_health::{
-    classify_boot, BootRecord, Mode, Reason, ResetReason, BOOT_DEADLINE_MS, RECORD_BYTES,
+    classify_boot, BootRecord, Inputs, Mode, Reason, ResetReason, Supervisor, Verdict,
+    BOOT_DEADLINE_MS, RECORD_BYTES,
 };
 
 use crate::net::{LinkSupervisor, WifiStation};
@@ -133,12 +134,20 @@ fn cancel_boot_deadline() {
     }
 }
 
+fn now_ms() -> u64 {
+    // SAFETY: reads the monotonic microsecond clock; no arguments.
+    (unsafe { sys::esp_timer_get_time() }) as u64 / 1_000
+}
+
 /// Never returns. The boot is complete when this is called: the main task joins the task
 /// watchdog, which panics and resets the board when it is not fed for its timeout
-/// (CONFIG_ESP_TASK_WDT_TIMEOUT_S), and the boot deadline ends. Nothing in the loop may block
-/// for seconds.
+/// (CONFIG_ESP_TASK_WDT_TIMEOUT_S), and the boot deadline ends. Once a second it keeps the link
+/// up, asks the supervisor about capture, the encoder and the network, and feeds the watchdog
+/// only on its say-so. Nothing in the loop may block for seconds: every read is an atomic or a
+/// non-blocking driver query.
 pub fn supervise(station: WifiStation) -> ! {
     let mut link = LinkSupervisor::new(station);
+    let mut supervisor = Supervisor::new(Mode::Normal, now_ms());
     // SAFETY: NULL subscribes the calling task; ESP-IDF's startup initialized the watchdog.
     if let Err(error) = esp!(unsafe { sys::esp_task_wdt_add(std::ptr::null_mut()) }) {
         log::error!("health: main task not watched: {error}");
@@ -146,11 +155,34 @@ pub fn supervise(station: WifiStation) -> ! {
     cancel_boot_deadline();
     loop {
         std::thread::sleep(POLL);
-        link.poll();
+        let inputs = Inputs {
+            boot_complete: true,
+            capture: crate::audio_in::capture_state(),
+            encoder: crate::stream::encoder_state(),
+            network_up: link.poll(),
+        };
         // Another task is inside `restart`: starve the watchdog so a hung esp_restart still resets.
-        if !RESTARTING.load(Ordering::SeqCst) {
-            // SAFETY: resets the calling task's own subscription.
-            unsafe { sys::esp_task_wdt_reset() };
+        if RESTARTING.load(Ordering::SeqCst) {
+            continue;
+        }
+        let kept = current();
+        let mut record = kept;
+        match supervisor.tick(now_ms(), inputs, &mut record) {
+            Verdict::Feed => {
+                // `restart` on another task owns the record once it has begun. A store that
+                // slips into the instant after this check could drop that restart's reason;
+                // the reset then reads as a plain software reset, which is not counted.
+                if record != kept && !RESTARTING.load(Ordering::SeqCst) {
+                    store(&record);
+                    log::info!("health: healthy; consecutive failures cleared");
+                }
+                // SAFETY: resets the calling task's own subscription.
+                unsafe { sys::esp_task_wdt_reset() };
+            }
+            Verdict::Restart(reason) => {
+                log::error!("health: restarting: {}", reason.as_str());
+                restart(reason)
+            }
         }
     }
 }
