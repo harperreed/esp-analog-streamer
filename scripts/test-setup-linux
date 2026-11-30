@@ -18,6 +18,13 @@ fi
 scripts/setup-linux --dry-run --flash --port /dev/serial/by-id/example >"$scratch/flash"
 grep -q 'ESPFLASH_PORT=/dev/serial/by-id/example' "$scratch/flash"
 grep -q 'scripts/flash' "$scratch/flash"
+# Wi-Fi settings go to the board over USB after the flash, never into the build.
+grep -q 'scripts/improv-serial provision --port /dev/serial/by-id/example --credentials-file FILE' "$scratch/flash"
+grep -q 'scripts/improv-serial provision' "$scratch/help"
+if grep -q 'wifi_ssid\|wifi_pass' scripts/setup-linux; then
+    echo 'FAIL: setup still expects build-time Wi-Fi credentials' >&2
+    exit 1
+fi
 for argument in --unknown --port; do
     if scripts/setup-linux "$argument" >"$scratch/error" 2>&1; then
         echo "FAIL: accepted $argument" >&2
