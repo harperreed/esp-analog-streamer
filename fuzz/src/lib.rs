@@ -515,3 +515,162 @@ pub fn checked_polled(
     }
     result
 }
+
+/// What one complete Improv Serial frame in a byte stream should produce.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImprovFrame<'a> {
+    BadChecksum,
+    InvalidRpc,
+    Wifi { ssid: &'a [u8], password: &'a [u8] },
+    CurrentState,
+    DeviceInfo,
+    Scan,
+    Unknown(u8),
+}
+
+/// Reads the whole stream by index instead of byte by byte: finds each `IMPROV` header, skips
+/// other versions and device-to-client types, and stops at a frame the stream cuts short.
+pub fn improv_frames(stream: &[u8]) -> Vec<ImprovFrame<'_>> {
+    let mut frames = Vec::new();
+    let mut at = 0;
+    while let Some(found) = stream[at..].windows(6).position(|w| w == b"IMPROV") {
+        let start = at + found;
+        let Some(&version) = stream.get(start + 6) else {
+            break;
+        };
+        if version != 1 {
+            at = start + 6;
+            continue;
+        }
+        let Some(&length) = stream.get(start + 8) else {
+            break;
+        };
+        let end = start + 9 + usize::from(length);
+        let Some(&checksum) = stream.get(end) else {
+            break;
+        };
+        at = end + 1;
+        let sum = stream[start..end]
+            .iter()
+            .map(|&b| u32::from(b))
+            .sum::<u32>()
+            % 256;
+        if sum != u32::from(checksum) {
+            frames.push(ImprovFrame::BadChecksum);
+        } else if stream[start + 7] == 3 {
+            frames.push(improv_rpc(&stream[start + 9..end]));
+        }
+    }
+    frames
+}
+
+fn improv_rpc(payload: &[u8]) -> ImprovFrame<'_> {
+    if payload.len() < 2 || usize::from(payload[1]) != payload.len() - 2 {
+        return ImprovFrame::InvalidRpc;
+    }
+    let data = &payload[2..];
+    match (payload[0], data.is_empty()) {
+        (1, false) => {
+            let password_at = 1 + usize::from(data[0]);
+            match data.get(password_at) {
+                Some(&length) if data.len() == password_at + 1 + usize::from(length) => {
+                    ImprovFrame::Wifi {
+                        ssid: &data[1..password_at],
+                        password: &data[password_at + 1..],
+                    }
+                }
+                _ => ImprovFrame::InvalidRpc,
+            }
+        }
+        (2, true) => ImprovFrame::CurrentState,
+        (3, true) => ImprovFrame::DeviceInfo,
+        (4, true) => ImprovFrame::Scan,
+        (1..=4, _) => ImprovFrame::InvalidRpc,
+        (id, _) => ImprovFrame::Unknown(id),
+    }
+}
+
+/// Feeds the stream to the real decoder and controller. The decoder must agree with
+/// [`improv_frames`], recover after a pause, and every controller reply must encode.
+pub fn assert_improv_contract(stream: &[u8]) {
+    use esp_shazam_core::improv::{self, Command, DecodeError, Decoder, FRAME_IDLE_MS};
+    use esp_shazam_core::provisioning::{Action, Controller, DeviceInfo, Event};
+    let mut decoder = Decoder::new();
+    let decoded: Vec<_> = stream.iter().filter_map(|&b| decoder.push(b)).collect();
+    let expected = improv_frames(stream);
+    assert_eq!(decoded.len(), expected.len());
+    let info = DeviceInfo::new("esp-shazam", "0.0.0", "ESP32", "fuzz").unwrap();
+    let mut controller = Controller::new(info, None);
+    for (result, frame) in decoded.into_iter().zip(expected) {
+        let matches = match (&result, &frame) {
+            (Err(DecodeError::BadChecksum), ImprovFrame::BadChecksum)
+            | (Err(DecodeError::InvalidRpc), ImprovFrame::InvalidRpc)
+            | (Ok(Command::RequestCurrentState), ImprovFrame::CurrentState)
+            | (Ok(Command::RequestDeviceInfo), ImprovFrame::DeviceInfo)
+            | (Ok(Command::RequestScan), ImprovFrame::Scan) => true,
+            (Ok(Command::Unknown(got)), ImprovFrame::Unknown(want)) => got == want,
+            (
+                Ok(Command::WifiSettings { ssid, password }),
+                ImprovFrame::Wifi {
+                    ssid: want_ssid,
+                    password: want_password,
+                },
+            ) => ssid == want_ssid && password == want_password,
+            _ => false,
+        };
+        assert!(matches, "decoder disagrees with {frame:?}");
+        let event = match result {
+            Ok(command) => Event::Command(command),
+            Err(error) => Event::DecodeFailed(error),
+        };
+        for action in controller.handle(event) {
+            if let Action::Reply(response) = action {
+                assert!(improv::encode(&response).unwrap().len() <= 265);
+            }
+        }
+    }
+    decoder.idle(FRAME_IDLE_MS);
+    let request = *b"IMPROV\x01\x03\x02\x02\x00\xE5";
+    let after: Vec<_> = request.iter().filter_map(|&b| decoder.push(b)).collect();
+    assert_eq!(after, [Ok(Command::RequestCurrentState)]);
+}
+
+#[cfg(test)]
+mod improv_contract_tests {
+    use super::*;
+    #[test]
+    fn oracle_reads_frames_noise_and_a_cut_frame() {
+        let mut stream = b"I (1) boot\nIMPROV\x01\x03\x02\x02\x00\xE5\n".to_vec();
+        stream.extend_from_slice(b"IMPROV\x01\x03\x02\x02\x00\xE4");
+        stream.extend_from_slice(b"IMPROV\x02\x03\x02\x02\x00\xE6");
+        stream.extend_from_slice(b"IMPROV\x01\x01\x01\x02\xE2");
+        stream.extend_from_slice(b"IMPROV\x01\x03\x06\x01\x04\x01a\x01b\xB1");
+        stream.extend_from_slice(b"IMPROV\x01\x03\x03\x02\x01\x00\xE7");
+        stream.extend_from_slice(b"IMPROV\x01\x03\x02\x07\x00\xEA");
+        stream.extend_from_slice(b"IMPROV\x01\x03\x09\x01");
+        assert_eq!(
+            improv_frames(&stream),
+            [
+                ImprovFrame::CurrentState,
+                ImprovFrame::BadChecksum,
+                ImprovFrame::Wifi {
+                    ssid: b"a",
+                    password: b"b"
+                },
+                ImprovFrame::InvalidRpc,
+                ImprovFrame::Unknown(7),
+            ]
+        );
+        assert_improv_contract(&stream);
+    }
+    #[test]
+    fn every_committed_seed_meets_the_contract() {
+        let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/corpus/improv_serial");
+        let mut seeds = 0;
+        for entry in std::fs::read_dir(directory).unwrap() {
+            assert_improv_contract(&std::fs::read(entry.unwrap().path()).unwrap());
+            seeds += 1;
+        }
+        assert_eq!(seeds, 12);
+    }
+}

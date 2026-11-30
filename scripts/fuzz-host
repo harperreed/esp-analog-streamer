@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ABOUTME: Builds, replays and runs three resource-bounded ASan host fuzz targets.
+# ABOUTME: Builds, replays and runs four resource-bounded ASan host fuzz targets.
 # ABOUTME: Keeps commands, versions, corpus and failure artifacts under ignored target output.
 set -euo pipefail
 seconds=60
@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 [[ -z $(git status --porcelain --untracked-files=no) ]] || { echo 'tracked source must be clean; commit before acceptance' >&2; exit 2; }
 revision=$(git rev-parse HEAD)
-for required in fuzz/supervise fuzz/Cargo.toml fuzz/Cargo.lock fuzz/mise.toml fuzz/src/lib.rs fuzz/fuzz_targets/flac_frames.rs fuzz/fuzz_targets/http_head.rs fuzz/fuzz_targets/stream_ops.rs scripts/fuzz-host core/Cargo.toml; do
+for required in fuzz/supervise fuzz/Cargo.toml fuzz/Cargo.lock fuzz/mise.toml fuzz/src/lib.rs fuzz/fuzz_targets/flac_frames.rs fuzz/fuzz_targets/http_head.rs fuzz/fuzz_targets/improv_serial.rs fuzz/fuzz_targets/stream_ops.rs scripts/fuzz-host core/Cargo.toml; do
   git cat-file -e "$revision:$required" 2>/dev/null || { echo "required committed file missing: $required" >&2; exit 2; }
 done
 for variable in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTC CARGO_BUILD_TARGET; do
@@ -55,13 +55,13 @@ cp mise.toml "$run/mise.toml"
 cp Cargo.lock "$run/Cargo.lock"
 sha256sum corpus/*/* > "$run/seed-sha256.txt"
 export CARGO_TARGET_DIR="$run/build"
-for target in flac_frames http_head stream_ops; do
+for target in flac_frames http_head improv_serial stream_ops; do
   mkdir -p "$run/$target/corpus" "$run/$target/artifacts"
   cp "corpus/$target/"* "$run/$target/corpus/"
   mise exec -- rustc -Vv > "$run/$target/rustc.txt"
   printf '%q ' cargo fuzz build --target x86_64-unknown-linux-gnu --sanitizer address "$target" > "$run/$target/build-argv.txt"
   timeout --foreground --kill-after=2s 600 mise exec -- cargo fuzz build --target x86_64-unknown-linux-gnu --sanitizer address "$target" > "$run/$target/build.log" 2>&1
-  case "$target" in flac_frames) max_len=32784 ;; http_head) max_len=4098 ;; stream_ops) max_len=2048 ;; esac
+  case "$target" in flac_frames) max_len=32784 ;; http_head) max_len=4098 ;; improv_serial) max_len=1024 ;; stream_ops) max_len=2048 ;; esac
   common=(-timeout=5 -rss_limit_mb=1024 -malloc_limit_mb=64 "-max_len=$max_len" "-artifact_prefix=$run/$target/artifacts/")
   printf '%q ' cargo fuzz run --target x86_64-unknown-linux-gnu --sanitizer address "$target" "$run/$target/corpus" -- "${common[@]}" -runs=1000000 "-max_total_time=$seconds" -seed=154791 > "$run/$target/argv.txt"
   printf '%q ' cargo fuzz run --target x86_64-unknown-linux-gnu --sanitizer address "$target" -- "${common[@]}" -runs=0 "$run/$target/corpus" > "$run/$target/replay-argv.txt"

@@ -22,6 +22,11 @@ path = "fuzz_targets/http_head.rs"
 test = false
 doc = false
 [[bin]]
+name = "improv_serial"
+path = "fuzz_targets/improv_serial.rs"
+test = false
+doc = false
+[[bin]]
 name = "stream_ops"
 path = "fuzz_targets/stream_ops.rs"
 test = false
