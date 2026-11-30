@@ -55,7 +55,7 @@ fn every_command_fixture_decodes_to_its_command() {
 #[test]
 fn every_response_fixture_is_what_the_encoder_writes() {
     let responses = fixtures("responses");
-    assert_eq!(responses.len(), 14);
+    assert_eq!(responses.len(), 15);
     for fixture in responses {
         let value = || fixture["value"].as_u64().unwrap();
         let response = match fixture["type"].as_str().unwrap() {

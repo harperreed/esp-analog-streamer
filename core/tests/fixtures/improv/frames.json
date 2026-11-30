@@ -97,6 +97,15 @@
       "hex": "494d50524f56010418011615687474703a2f2f3139322e3136382e32332e31353442"
     },
     {
+      "name": "current_state_result_with_address",
+      "type": "rpc_result",
+      "command": "current_state",
+      "strings": [
+        "http://192.168.23.154"
+      ],
+      "hex": "494d50524f56010418021615687474703a2f2f3139322e3136382e32332e31353443"
+    },
+    {
       "name": "current_state_result_offline",
       "type": "rpc_result",
       "command": "current_state",
