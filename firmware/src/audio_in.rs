@@ -13,6 +13,7 @@ use anyhow::Result;
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::gpio::{InputPin, OutputPin};
 use esp_idf_svc::hal::i2s::I2s;
+use esp_shazam_core::appliance_health::Reason;
 use esp_shazam_core::audio::{samples_from_i2s_slots, SampleRing, StereoLevelMeter};
 use esp_shazam_core::capture_buffer::CaptureBuffer;
 use esp_shazam_core::capture_health::{Action, CaptureHealth};
@@ -166,10 +167,9 @@ pub fn spawn_capture(
 }
 
 // Checked identity exhaustion cannot safely continue publication. Logging can wait on a
-// task-owned lock, so fatal recovery goes straight to the existing restart path.
+// task-owned lock, so fatal recovery goes straight to the restart path, which never logs.
 fn publication_exhausted() -> ! {
-    // SAFETY: ESP-IDF restart is the existing nonreturning fatal recovery operation.
-    unsafe { esp_idf_svc::sys::esp_restart() }
+    crate::health::restart(Reason::PublicationExhausted)
 }
 
 fn internal_byte_ram(pointer: *const c_void) -> bool {
@@ -474,8 +474,9 @@ fn supervise(raw: SharedStreamRing) -> ! {
             }
             Action::Reboot => {
                 // Do not wait for asynchronous metrics/UART. IDF's restart internals can
-                // still wait on Wi-Fi/locks; this call is not a hard reboot-time guarantee.
-                unsafe { esp_idf_svc::sys::esp_restart() }
+                // still wait on Wi-Fi/locks; the restart path stops the watchdog feed so a
+                // hung restart still ends in a reset.
+                crate::health::restart(Reason::CaptureStalled)
             }
         }
         #[cfg(feature = "listener-frame-state")]

@@ -22,6 +22,7 @@ use anyhow::Result;
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::mdns::EspMdns;
 use esp_idf_svc::sys;
+use esp_shazam_core::appliance_health::Reason as HealthReason;
 use esp_shazam_core::stream_buffer::{BufferPreset, OutputFormat};
 use esp_shazam_core::stream_http::{
     self, DeadlineWriter, Format, ListenerPolicy, Route, Status, StreamRequest, WriterDiagnostics,
@@ -221,9 +222,9 @@ fn reap(reaper: &CloseReaper) {
             Err(_failure) => {
                 // Keep the failure's owned socket alive through restart: its state is unknown
                 // and its slot was already released, so no listener may reuse it silently.
-                // Logging here could block recovery on a lock held by another task.
-                // SAFETY: ESP-IDF is initialized, and restart never returns or unwinds.
-                unsafe { esp_idf_svc::sys::esp_restart() }
+                // Logging here could block recovery on a lock held by another task;
+                // the restart path never logs, returns or unwinds.
+                crate::health::restart(HealthReason::SocketCloseFailed)
             }
         }
     });

@@ -7,6 +7,7 @@ use anyhow::{anyhow, Context, Result};
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::ota::{EspOta, SlotState};
 use esp_idf_svc::sys;
+use esp_shazam_core::appliance_health::Reason;
 use esp_shazam_core::network_lifecycle::Network;
 use esp_shazam_core::ota_image::{self, AppDescription, ImageError, HEAD_BYTES};
 
@@ -272,7 +273,8 @@ fn stream(
     // The boot slot is already set, so after a failed spawn the next reset still boots the new image.
     if let Err(error) = RESTART_THREAD.spawn(|| {
         std::thread::sleep(Duration::from_secs(1));
-        unsafe { sys::esp_restart() }
+        // A planned restart: the next boot must not count it as a failure.
+        crate::health::restart(Reason::Planned)
     }) {
         log::error!("ota: cannot spawn the restart thread: {error}");
     }

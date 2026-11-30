@@ -42,6 +42,12 @@ CONFIG_SPIRAM_SPEED_80M=y
 
 # A fingerprint keeps core 1 busy for seconds; watch only core 0's idle task.
 # CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1 is not set
+# The watchdog must reset the board, not print: the main task feeds it only while the appliance
+# is healthy (health.rs), and a hung esp_restart() has nothing else behind it.
+CONFIG_ESP_TASK_WDT_PANIC=y
+# Ten 1 s supervisor polls. The default 5 s leaves too little room for a slow poll, and a false
+# reset is worse than a late one.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
 
 # Full speed: the fingerprint is CPU- and PSRAM-bound (ESP-IDF's ESP32 default is 160 MHz).
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

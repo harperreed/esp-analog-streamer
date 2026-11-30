@@ -1,5 +1,5 @@
 // ABOUTME: Firmware entry point: LINE IN capture, Wi-Fi, clock, mDNS, the recognizer (unless cfg turns Shazam off), the web server,
-// ABOUTME: and the LINE IN stream on port 8000. The main thread ends up supervising Wi-Fi; everything else runs on its own thread.
+// ABOUTME: and the LINE IN stream on port 8000. The main thread ends up supervising health and Wi-Fi; everything else runs on its own thread.
 
 mod audio_in;
 mod capture_failure_telemetry;
@@ -8,6 +8,7 @@ mod capture_fixture;
 mod close_reaper;
 pub mod codec;
 pub mod config;
+mod health;
 pub mod i2s_capture;
 mod input_gain;
 mod listener_telemetry;
@@ -29,7 +30,9 @@ mod stream_workers;
 pub mod threads;
 mod web;
 
+use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::Result;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
@@ -37,22 +40,29 @@ use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
+use esp_shazam_core::appliance_health::Reason;
 use esp_shazam_core::store::SongStore;
 
 use config::CONFIG;
 
-pub fn run() -> Result<()> {
-    let result = run_inner();
+/// How long a failed boot's last log lines get to leave the UART before the restart.
+const BOOT_FAILURE_LOG_DRAIN: Duration = Duration::from_secs(5);
+
+/// Never returns. A boot that fails is not left half-started: it restarts with `boot_failed`,
+/// and after repeated failures the next boot comes up in safe mode.
+pub fn run() -> ! {
+    let Err(error) = run_inner();
     #[cfg(feature = "startup-capture-trace")]
-    if result.is_err() {
-        startup_capture_trace::export(&mut [0; 2]);
-    }
-    result
+    startup_capture_trace::export(&mut [0; 2]);
+    log::error!("boot failed: {error:#}");
+    std::thread::sleep(BOOT_FAILURE_LOG_DRAIN);
+    health::restart(Reason::BootFailed)
 }
 
-fn run_inner() -> Result<()> {
+fn run_inner() -> Result<Infallible> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    let _mode = health::begin();
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;
@@ -134,7 +144,7 @@ fn run_inner() -> Result<()> {
         log::info!("shazam: disabled by cfg");
     }
 
-    net::supervise(wifi)
+    health::supervise(wifi)
 }
 
 mod device_metrics;
