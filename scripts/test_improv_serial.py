@@ -256,6 +256,15 @@ class PseudoTerminalTests(unittest.TestCase):
         self.assertEqual(out, '  -9 dBm  open     net\n -61 dBm  secured  Café Wi-Fi\n')
         self.assertEqual(board.unexpected, [])
 
+    def test_a_scan_result_without_a_numeric_signal_fails_plainly(self):
+        body = bytes([3]) + b'net' + bytes([4]) + b'loud' + bytes([2]) + b'NO'
+        bad = improv_serial.frame(improv_serial.TYPE_RPC_RESULT, bytes([4, len(body)]) + body)
+        self.board([(command('request_current_state'), on_the_wire('state_ready')),
+                    (command('request_scan'), b'\n' + bad + b'\n')])
+        code, out, err = self.run_tool('scan')
+        self.assertEqual((code, out), (1, ''))
+        self.assertEqual(err, 'FAIL  a scan result has a signal strength that is not a number\n')
+
     def test_provision_follows_a_running_board_through_its_restart(self):
         verdict = (on_the_wire('error_none', 'state_provisioning') + BOOT_NOISE
                    + on_the_wire('state_provisioned', 'wifi_settings_result_with_address'))

@@ -66,12 +66,14 @@ fn run_inner() -> Result<Infallible> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     let mode = health::begin();
+    // Out of RTC memory before anything can fail: a failed boot must not keep a password there.
+    let carried = provisioning::take_carried();
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;
     // Wi-Fi first: a board without credentials waits here for USB setup and starts nothing
     // else, and it does so whatever the boot record says, because safe mode needs Wi-Fi too.
-    let network = provisioning::run(peripherals.modem, sysloop, nvs.clone(), mode)?;
+    let network = provisioning::run(peripherals.modem, sysloop, nvs.clone(), carried, mode)?;
     if mode == Mode::Safe {
         return run_safe(network);
     }

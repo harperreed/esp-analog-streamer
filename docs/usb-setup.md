@@ -73,6 +73,10 @@ A board that ran a firmware with compiled-in Wi-Fi settings needs one USB setup 
 The Wi-Fi driver no longer saves settings of its own. On its first boot this firmware
 replaces the old driver-saved copy with an empty one.
 
+The firmware's own log never prints a network name or a password. ESP-IDF's Wi-Fi library
+does print the network name on the UART at every connection (`wifi:connected with <name>`),
+trials included; it did so before this change too. It never prints the password.
+
 ## Where the settings live
 
 One record: NVS namespace `wifi_setup`, key `config`, a string of hexadecimal text. The write

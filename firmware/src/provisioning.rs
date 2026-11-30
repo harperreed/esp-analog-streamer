@@ -74,8 +74,9 @@ fn carry(credentials: &Credentials) {
     }
 }
 
-/// Takes the carried credentials out of RTC memory. The memory is wiped whatever it held.
-fn take_carried() -> Option<Credentials> {
+/// Takes the carried credentials out of RTC memory. The memory is wiped whatever it held. Call
+/// it first thing at boot, before anything that can fail, so a failed boot cannot keep them.
+pub fn take_carried() -> Option<Credentials> {
     let mut block = [0; CARRY_BYTES];
     for (chunk, word) in block.chunks_exact_mut(4).zip(&CARRIED) {
         chunk.copy_from_slice(&word.swap(0, Ordering::Relaxed).to_le_bytes());
@@ -93,6 +94,9 @@ struct LiveTrial {
     disconnects: Option<u32>,
     /// The address was reported; the trial now waits for the controller's write.
     connected: bool,
+    /// The station was joined to another network when the trial began, at this disconnect
+    /// count. Until the count moves, the station's address is still that network's.
+    leaving: Option<u32>,
 }
 
 /// The Improv Serial service: the console transport, the controller and the stored record.
@@ -175,6 +179,7 @@ impl Service {
             }
             Action::StartTrial { trial, credentials } => {
                 self.committed_applied = false;
+                let leaving = station.joined().then(net::disconnect_count);
                 match station.join(&credentials) {
                     Ok(()) => {
                         log::info!("setup: trying new Wi-Fi settings");
@@ -184,6 +189,7 @@ impl Service {
                             started_ms: now_ms,
                             disconnects: None,
                             connected: false,
+                            leaving,
                         });
                     }
                     Err(error) => {
@@ -244,7 +250,14 @@ impl Service {
         let Some(trial) = self.trial.as_mut().filter(|trial| !trial.connected) else {
             return;
         };
-        if let Some(address) = station.address() {
+        let count = net::disconnect_count();
+        if trial.leaving.is_some_and(|before| before != count) {
+            trial.leaving = None;
+        }
+        // An address counts only once the previous network is gone: before that it is the
+        // previous network's, and reporting it would save credentials that never connected.
+        let address = station.address().filter(|_| trial.leaving.is_none());
+        if let Some(address) = address {
             trial.connected = true;
             self.events.push_back(Event::TrialConnected {
                 trial: trial.id,
@@ -252,7 +265,6 @@ impl Service {
             });
             return;
         }
-        let count = net::disconnect_count();
         let step = match trial.disconnects {
             None => {
                 if now_ms.saturating_sub(trial.started_ms) >= TRIAL_SETTLE_MS {
@@ -294,17 +306,18 @@ impl Service {
 /// - Credentials carried by a restart: tried first, once. If they fail, the stored record is
 ///   applied again.
 ///
-/// `recorded` is the mode the boot record selected. The phase runs under the task watchdog
+/// `carried` is what `take_carried` returned at the start of the boot. `recorded` is the mode
+/// the boot record selected. The phase runs under the task watchdog
 /// instead of the boot deadline (`health::begin_setup`); on return the boot deadline runs again.
 pub fn run(
     modem: impl WifiModemPeripheral + 'static,
     sysloop: EspSystemEventLoop,
     nvs: EspDefaultNvsPartition,
+    carried: Option<Credentials>,
     recorded: Mode,
 ) -> Result<ConfiguredNetwork> {
     let store = Store::open(nvs.clone())?;
     let stored = store.load()?;
-    let carried = take_carried();
     let mut station = net::open_station(modem, sysloop, nvs)?;
     let hostname = hostname(&station.mac()?);
     let info = DeviceInfo::new(

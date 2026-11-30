@@ -184,7 +184,10 @@ class Client:
                 if not found:
                     return sorted(networks, key=lambda network: -network[1])
                 if len(found) >= 3:
-                    networks.append((found[0], int(found[1]), found[2] != 'NO'))
+                    try:
+                        networks.append((found[0], int(found[1]), found[2] != 'NO'))
+                    except ValueError:
+                        raise Failure('a scan result has a signal strength that is not a number') from None
             else:
                 refuse(packet_type, data)
         raise Failure('the scan did not finish')
