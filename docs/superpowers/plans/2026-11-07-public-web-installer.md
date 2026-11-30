@@ -10,7 +10,25 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-07-public-web-installer-design.md` (approved November 7).
 
-**State:** Plan awaiting review. Implementation has not started. Compactions: 0.
+**State:** Implementation started 2026-11-30. Compactions: 0.
+
+## Now
+
+- **Approval.** On 2026-11-30 Doctor Biz chose "runtime provisioning and browser installer" as the next item and said "yep. let's do that". Scope: start this plan.
+- **Order.** Tasks 1 to 3 give runtime provisioning on the A1S and come first. Task 4 (the S3 port) is a separate P1 item on Doctor Biz's list; Tasks 5 to 7 follow.
+- **Worktree.** Work happens in `.worktrees/provisioning` on `feat/runtime-provisioning`. This replaces the "Use this branch" constraint below.
+- **Current task.** Task 1.
+- **Hardware.** The A1S at 192.168.23.154 runs production image fdf2806e with compiled-in credentials. It needs one USB provisioning step after Task 3. Ask Doctor Biz before that flash.
+
+## Fit with the health supervisor (merged 2026-11-30, `docs/superpowers/plans/2026-11-29-health-supervisor.md`)
+
+The plan predates the supervisor. Tasks 1 to 3 must keep these rules.
+
+- **Waiting for setup is healthy.** An unconfigured board cancels the 120-second boot deadline and keeps feeding the task watchdog. It does not count a failed boot and never enters safe mode for lack of credentials.
+- **One restart path.** The restart into setup mode calls `health::restart(Reason::Planned)`. No other code restarts the board.
+- **Setup before safe mode.** Safe mode needs Wi-Fi. A board with no stored record enters setup, whatever the boot record says.
+- **Stored credentials that stop working.** The supervisor restarts the board after ten minutes without an address and does not count it. Improv Serial must answer during that wait and after each restart, so USB repair always works.
+- **Status.** `/api/health` and Improv "current state" must agree about whether the board is provisioned.
 
 ## Global Constraints
 
