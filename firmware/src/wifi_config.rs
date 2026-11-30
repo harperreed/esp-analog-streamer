@@ -77,8 +77,14 @@ impl Store {
         let mut text = [0u8; MAX_TEXT_BYTES + 1];
         let stored = match self.nvs.get_str(KEY, &mut text) {
             Ok(stored) => stored,
-            Err(error) if error.code() == sys::ESP_ERR_NVS_INVALID_LENGTH => {
-                log::warn!("wifi record: stored value is too long to be a record; ignoring it");
+            // Longer than any record, or not a string at all: not something this module wrote.
+            Err(error)
+                if matches!(
+                    error.code(),
+                    sys::ESP_ERR_NVS_INVALID_LENGTH | sys::ESP_ERR_NVS_TYPE_MISMATCH
+                ) =>
+            {
+                log::warn!("wifi record: stored value is not a record ({error}); ignoring it");
                 None
             }
             Err(error) => return Err(error).context("reading the Wi-Fi record"),
