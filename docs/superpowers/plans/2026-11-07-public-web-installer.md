@@ -1,0 +1,149 @@
+# Public Browser Installer Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (Doctor Biz's standing preference) to implement this plan task-by-task. Use executing-plans only if Doctor Biz selects inline execution. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Install and configure esp-shazam from a public HTTPS page on both supported boards, without exposing credentials or requiring a local toolchain.
+
+**Architecture:** A static ESP Web Tools page installs separate A1S and S3 images. Improv Serial and one Wi-Fi owner handle setup; validated credentials persist on the device. Hardware evidence controls whether a board's release is installable.
+
+**Tech Stack:** Existing Rust workspace and pinned ESP-IDF 5.5.5 bindings; Improv Serial v1; ESP Web Tools; static HTML/CSS/JavaScript; existing Node test runner and uv-managed Python tooling.
+
+**Spec:** `docs/superpowers/specs/2026-11-07-public-web-installer-design.md` (approved November 7).
+
+**State:** Plan awaiting review. Implementation has not started. Compactions: 0.
+
+## Global Constraints
+
+- Support Ai-Thinker ESP32-A1S Audio Kit with ES8388 v1 wiring and ESP32-S3-DevKitC-1-N16R8 with the PCBArtists ES8388 module.
+- Public images contain no private credentials; public OTA starts disabled with no shared update token.
+- One persisted Wi-Fi record replaces compile-time credentials; no fallback credential path.
+- Preserve unrelated saved settings and the A1S partition layout. Explicit erase consent is separate from installation consent.
+- Credentials travel over USB only, without server requests, browser persistence or logs.
+- No workstation private config swaps, office AP changes, or unapproved hardware flash/erase actions.
+- Use scripts/check, TDD, existing style and ABOUTME comments. Keep all failed evidence.
+- No new framework, backend, account system, custom flasher or per-person firmware compilation.
+- Match versioned artifacts to source, licenses, chip, flash settings and partitions before publication.
+- Use this branch; ordinary work does not use worktrees. Delegate sequential tasks with clean contexts and explicit file ownership. Parent reviews, integrates and owns hardware actions.
+
+## Review Focus
+
+1. Serial data can contain log-like bytes, embedded newlines and fragmented frames: neither framing nor credentials may be corrupted or exposed (Tasks 1 and 3).
+2. Power loss during replacement must leave the old or fully committed new record, never a torn or absent configuration; rejected writes preserve the old record and unrelated settings (Tasks 2 and 7).
+3. A saved password may stop working after installation: USB repair must remain available without an audio startup or reconnect deadlock (Tasks 3 and 7).
+4. Selecting S3 with an A1S attached, or vice versa, must not offer a successful installation; a matching chip alone must not claim correct codec wiring (Tasks 4–6).
+5. Cached manifests and partially published releases must never mix image versions or make an unvalidated board installable (Tasks 5 and 6).
+
+## Source map and dependencies
+
+Read the approved spec and gotchas.md before each task. Tasks 1 and 2 are host-testable foundations; Task 3 consumes both. Task 4 supplies two board builds. Tasks 5 and 6 use their release identities. Task 7 gates actual installation and publication.
+
+Existing contracts needing coordinated edits:
+
+- `firmware/src/lib.rs`, `net.rs`, `config.rs`: Wi-Fi starts after capture, using compile-time credentials; the main thread supervises reconnects.
+- `firmware/examples/wifi-throughput.rs` and `scripts/setup-linux`: also read or validate the old credential keys.
+- `firmware/.cargo/config.toml`, `sdkconfig.defaults`, `partitions.csv`, `mise.toml`: classic-chip build assumptions.
+- `mp3/build.rs`: asserts classic target and selects its C compiler.
+- `core/src/ota_image.rs`: `inspect` accepts only the classic chip; `firmware/src/ota.rs` calls it.
+- `scripts/i2s_iram.py`, `scripts/check`: classic target validation and one firmware build receipt.
+
+All new commands below are implementation deliverables, not commands already available.
+
+### Task 1: Bounded Improv protocol and provisioning state
+
+**Files:** Create `core/src/improv.rs`, `core/src/provisioning.rs`, `core/tests/improv.rs`, `core/tests/provisioning.rs`; modify `core/src/lib.rs`; extend the existing fuzz harness with Improv seeds and a target.
+
+**Interfaces:** `improv::Decoder::push(&mut self, byte: u8) -> Option<Result<Command, DecodeError>>`; `improv::encode(response: &Response) -> Result<Vec<u8>, EncodeError>`. `provisioning::Credentials::new(ssid: &str, password: &str) -> Result<Credentials, CredentialError>` owns private strings and exposes redacted Debug. `provisioning::Controller::handle(&mut self, event: Event) -> Vec<Action>` is pure logic. Firmware supplies transport, connection, persistence and time events; the controller produces replies and actions rather than accessing peripherals.
+
+- [ ] Write failing tests: split every legal packet at every byte; feed log noise, oversized/invalid packets, a bad checksum and a later valid packet. Assert recovery, bounded memory, exact checksum and response bytes. Test byte values 0x00, 0x0A and 0x0D without text conversion.
+- [ ] Write state tests: initial setup, already configured, invalid UTF-8/NUL, SSID over 32 bytes, password over 64 bytes, timeout, failed replacement, persistence failure, repeated requests and unknown command. Assert Debug and every error omit credentials. Do not derive Debug for command variants containing passwords.
+- [ ] Run `cargo test -p esp-shazam-core --test improv --test provisioning`; retain the expected missing-module RED result.
+- [ ] Implement protocol v1 from the official serial specification. Bound frames to the one-byte payload limit and abandon an incomplete frame after one second of inactivity. Support Wi-Fi settings, current state, device information and network scan requests; unknown optional commands get the standard unknown-command error. Bound scan results to 32 entries and terminate the response list. Limit a connection trial to 30 seconds; report failure without a committed configuration change.
+- [ ] Run the tests GREEN, then `scripts/fuzz-host` with the new target included. Review action ordering: success cannot precede connection and persistence; callbacks for a superseded trial cannot commit credentials.
+- [ ] Review and commit this unit with named files only.
+
+### Task 2: Persist configuration without erasing working credentials
+
+**Files:** Create `core/src/wifi_config.rs`, `core/tests/wifi_config.rs`, `firmware/src/wifi_config.rs`, `firmware/examples/provisioning-store.rs`; modify `core/src/lib.rs` and firmware module declarations.
+
+**Interfaces:** Core `wifi_config::encode(&Credentials) -> Vec<u8>` and `decode(&[u8]) -> Result<Credentials, ConfigError>` define one versioned, bounded record. Firmware `wifi_config::Store::open(EspDefaultNvsPartition) -> anyhow::Result<Store>`, `load(&self) -> anyhow::Result<Option<Credentials>>`, `commit(&mut self, credentials: &Credentials) -> anyhow::Result<()>`. Use namespace `wifi_setup`, key `config`. Other modules receive credentials through this store, never through another fallback.
+
+- [ ] Write failing tests for round-trip byte limits, truncated records, invalid version, excess data and redacted errors. Run `cargo test -p esp-shazam-core --test wifi_config` and record RED.
+- [ ] Implement the record and store. Inspect the pinned NVS implementation before choosing calls: esp-idf-svc 0.53.0 `EspNvs::set_blob` explicitly erases the old key before setting it. Avoid that erase-first path. Use a narrowly wrapped, documented NVS write/commit operation: a rejected replacement preserves the old record; interrupted writes leave either the old or fully committed new record. Verify the guarantee against pinned IDF source/docs before accepting the implementation.
+- [ ] Add the on-device store example: write test-only configuration in an isolated namespace, read through the real adapter, replace, reboot and verify. Exercise allocation/write failure and interrupted replacement with real storage; never write test credentials to `wifi_setup` or erase all NVS. Preserve input and Sonos settings.
+- [ ] Run core tests GREEN and compile the example for both targets once Task 4 is available. Physical store tests remain an explicit Task 7 gate, never a mocked substitute.
+- [ ] Review and commit this unit.
+
+### Task 3: Serial setup and the Wi-Fi lifecycle
+
+**Files:** Create `firmware/src/provisioning.rs`, `firmware/src/serial.rs`, `docs/usb-setup.md`; modify `firmware/src/lib.rs`, `net.rs`, `config.rs`, `cfg.toml.example`, `web.rs`, `app.js`, `firmware/examples/wifi-throughput.rs`, `scripts/setup-linux` and their existing tests.
+
+**Interfaces:** `serial::Transport` owns serial input and writes complete protocol frames under the same stdout lock used by firmware logging. `provisioning::run(modem: impl WifiModemPeripheral + 'static, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPartition) -> anyhow::Result<ConfiguredNetwork>` owns the initial Wi-Fi driver and Task 1 controller; `ConfiguredNetwork { station: net::WifiStation, hostname: String }` returns the configured connection. Keep ordinary runtime startup in lib.rs and start its current capture, web, Sonos and recognizer services after configuration. Only one owner may hold/change the station driver.
+
+- [ ] Add failing integration tests using real pseudo-terminals for fragmented binary traffic mixed with logs, including newline bytes and cancelled clients. Test a bounded transport adapter shared with firmware; retain actual UART byte verification for Task 7. Run through the existing uv harness runner and record RED.
+- [ ] Add controller regressions for offline boot, failed stored credentials and recovery after the client disconnects. Ensure setup remains available before starting audio or recognition. Define the reset boundary before coding live reconfiguration: use a controlled restart into setup mode and an explicit browser reconnect, rather than attempting to tear down unowned permanent threads. Store only the setup-mode marker before restart; the client resends credentials after reconnect. Explain this extra reconnect in the page. Never reboot merely on a read-only state or information query.
+- [ ] Implement serial transport with binary-safe line endings and complete-frame writes; inspect the pinned ESP-IDF VFS/stdout locking path. Do not install a second competing UART driver. Keep the protocol available online for information and the documented reconfiguration entry path. Clear the setup marker only after a successful committed setup; interruption stays recoverable.
+- [ ] Move Wi-Fi startup ahead of audio and load Task 2 credentials. Before applying credentials, set the driver to `WIFI_STORAGE_RAM` using pinned IDF's `esp_wifi_set_storage`; its default is `WIFI_STORAGE_FLASH`. The Task 2 record is the sole application credential source, with no driver-owned shadow copy. On success, reuse that station in the ordinary runtime; reconnect supervision retains its existing ownership. Generate `esp-shazam-` plus the six-byte station MAC in lowercase hex as hostname. Return the actual assigned IP URL through Improv. Report provisioning success as network success; keep audio startup errors distinct in logs and dashboard availability.
+- [ ] Remove compile-time Wi-Fi credentials and hostname as an alternate source. Update the throughput example and Linux setup workflow to provision over serial. Keep other build settings and private files untouched. Public release config uses an empty OTA token; existing token support remains for deliberately configured non-public builds. Replace the dashboard's build-file-centric OTA wording with the actual enabled/disabled state.
+- [ ] Test rollback startup when Wi-Fi is absent: preserve pending-image rollback and the existing 60-second network-health requirement. Do not mark an image valid merely because serial setup responds.
+- [ ] Run targeted tests GREEN and `scripts/check --host`; compile A1S. Review, document the one-time Wi-Fi migration and commit.
+
+### Task 4: Two board profiles and the S3 port
+
+**Files:** Create `firmware/src/board.rs`, `firmware/sdkconfig.a1s.defaults`, `firmware/sdkconfig.s3.defaults`, `firmware/partitions-s3.csv`, `scripts/build-firmware`, `scripts/build_firmware.py`, `scripts/test_build_firmware.py`, `docs/hardware/esp32-s3-es8388.md`; modify `firmware/src/lib.rs`, `codec.rs`, `.cargo/config.toml`, `sdkconfig.defaults`, `Cargo.toml`, `build.rs`, `mp3/build.rs`, `core/src/ota_image.rs`, its callers/tests, `scripts/flash`, `scripts/i2s_iram.py`, `scripts/test_i2s_iram.py`, `scripts/check`, `mise.toml` and `.github/workflows/check.yml`.
+
+**Interfaces:** `scripts/build-firmware --board a1s|s3` selects one profile and emits a JSON receipt naming its actual ELF, bootloader, generated sdkconfig, partition table, chip and flash parameters. `board` supplies compile-time peripheral construction, codec address and image chip identity. Change `ota_image::inspect` to require an explicit expected chip; update all callers without a legacy wrapper. Board identity comes from the build, never the uploaded image.
+
+- [ ] Write failing profile tests: reject unknown/missing selections and contradictory MCU/target/config; keep outputs isolated by target/profile; validate partition alignment, non-overlap, slot bounds and unchanged A1S layout. Extend image tests to accept the matching chip and reject the opposite chip. Search every inspect caller and error variant reference before renaming.
+- [ ] Record RED with `uv run python -m unittest discover -s scripts -p 'test_build_firmware.py'` and the focused Rust image tests.
+- [ ] Confirm the S3 module's I2C address, LINE IN coupling, pin availability and USB/UART bridge from authoritative board/module documents and the physical assembly. Record an exact wiring table in the hardware guide. This is a physical prerequisite, not permission to guess a pin map; other tasks can proceed while it is unresolved.
+- [ ] Implement one explicit board selection. Keep shared SDK settings; move classic-only settings into the A1S profile. For S3 use the pinned Kconfig's `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y` and `CONFIG_SPIRAM_MODE_OCT=y`; derive the remaining settings from pinned source and effective output. Retain fat LTO initially. Derive two equal OTA slots from the actual 16 MB capacity with the required NVS/PHY/OTA metadata regions; validate generated output rather than hard-code unreviewed offsets in this plan.
+- [ ] Extend the pinned toolchain installation to both chips after checking espup's actual help. Select the C compiler matching each target in mp3/build.rs; verify the executable from IDF build metadata, not an invented tool name. Extend IRAM checks using actual S3 symbols and sections; do not disable the check on S3 or weaken A1S expectations. Retain linked MP3 placement checks.
+- [ ] Make scripts/flash consume the build receipt for either board. Preserve the existing A1S default and public script behavior where it remains meaningful; hardware profile selection is not automatic codec detection. Examples using A1S-only fixture pins must reject S3 explicitly instead of compiling misleading tests.
+- [ ] Run profile/image tests GREEN, build both ordinary images, and extend scripts/check --firmware and hosted CI to collect independent receipts for both builds. Run the canonical checks; no S3 hardware claim follows from compiling. Review and commit.
+
+### Task 5: Public flash bundles and release manifest
+
+**Files:** Create `scripts/package-web-installer`, `scripts/package_web_installer.py`, `scripts/test_package_web_installer.py`, `docs/web-installer-release.md`, `installer/releases/schema.json`; extend `scripts/check-harnesses` and canonical receipt inventory for installer inputs.
+
+**Interfaces:** `scripts/package-web-installer build --board a1s|s3 --build-receipt PATH --out DIRECTORY` validates the build receipt and emits an unpublished candidate: merged flash binary, one-chip ESP Web Tools manifest, source/license bundle and `release.json`. `scripts/package-web-installer activate --release PATH --acceptance PATH --catalog PATH` validates software and hardware receipts for those exact bytes before updating the public catalog. The catalog contains version, revision, board, hashes, URL paths and acceptance-evidence references. Candidate creation never requires acceptance of hardware that has not yet been flashed; public activation does.
+
+- [ ] Write failing build tests rejecting a private or dirty build input, mismatched chip, oversized app, bad offset/header, missing bootloader, missing source/license artifact and stale hashes. Activation tests reject missing hardware acceptance while candidate creation works without it. Test that both public configurations have empty credentials and OTA token, without ever reading the workstation's private cfg.toml.
+- [ ] Record RED with `uv run python -m unittest discover -s scripts -p 'test_package_web_installer.py'`.
+- [ ] Add a factory-migration regression from Kata 71b3: old nonblank app bytes occupy the future otadata region. A first-install bundle initializes that metadata; an ordinary update preserves active selection and rollback history. Test artifact offsets and actual bytes, not just manifest names; use the November 11 installation receipts as the real failing/corrected case.
+- [ ] Implement a clean source export and build path using an explicit public config in a separate temporary build directory, without modifying the checkout or private config. Reuse the Task 4 build runner. Verify the installed espflash/esptool command help before choosing conversion/merge flags. Inspect generated headers and partitions, including boot/OTA selection on erased flash; use the project's actual IDF bootloader and flash settings.
+- [ ] Publish version directories as immutable sets. Build manifest paths from validated relative artifact paths; reject traversal and external URLs. Hash every public artifact; a catalog update is the final publish operation. A partial upload leaves the prior catalog usable. Set `new_install_prompt_erase` explicitly and test the pinned client's actual erase behavior; never describe a merged image as settings-preserving without proving which sectors it writes.
+- [ ] Resolve the retained MP3 distribution-source/relinking requirements before marking a bundle distributable. Include the exact matching source and notices; retain a failed or missing acceptance as unavailable rather than making a placeholder image installable.
+- [ ] Run tests GREEN, inspect two real public-config bundles and run scripts/check --host. Review and commit.
+
+### Task 6: Public installer page
+
+**Files:** Create `installer/index.html`, `installer/style.css`, `installer/app.js`, `installer/package.json`, `installer/package-lock.json`, `installer/README.md`, `test/web-installer.test.cjs`, `test/web-installer.browser.spec.js`; modify `scripts/check` to run installer checks. Use a small dependency bundling step; no application framework.
+
+**Interfaces:** `loadCatalog(url)` validates Task 5's catalog; `selectBoard(boardId)` selects its one-chip manifest; `renderRelease(release)` offers installation only for an available validated release. ESP Web Tools owns flashing and the standard Improv Wi-Fi UI. The page owns hardware guidance, state/error copy and the reset/reconnect instructions from Task 3.
+
+- [ ] Pin the current verified ESP Web Tools release and a browser-test runner in the lockfile, checking official docs before writing integration code. Bundle the client locally so third-party scripts cannot observe provisioning credentials at runtime.
+- [ ] Write failing Node/browser tests for both choices, chip-specific manifests, unsupported/HTTP contexts, failed catalog loads, malformed paths, stale hashes/version references, unavailable S3, user-cancelled connection and the erase disclosure. Test a mixed/partial release catalog fails closed. Use a local real HTTP server and real release fixtures; do not simulate a successful flash with fake serial hardware.
+- [ ] Record RED with `node --test test/web-installer.test.cjs` and the browser runner selected above.
+- [ ] Implement a plain responsive page: board selection and hardware checklist, version, Install/Connect controls, Wi-Fi setup guidance, dashboard handoff and repair help. State 2.4 GHz scope, effective build defaults, experimental MP3 limits and the public OTA policy. Explain a data-capable cable, adequate supply and the validated USB connector/boot controls for each board. Do not publish unconfirmed S3 wiring.
+- [ ] Keep all release metadata as text, never executable HTML. No analytics, credential fields outside the provisioning client, browser secret storage or upload endpoints. Do not invent product screenshots or advertise unimplemented support. Follow Sites source/publication guidance only when hosting is selected; keep the source in this repo.
+- [ ] Run tests GREEN, preview with real browser QA and accessibility checks, then scripts/check. Browser serial permissions and physical flash results belong to Task 7. Review and commit.
+
+### Task 7: Hardware acceptance and public publication
+
+**Files:** Create `scripts/web-install-check`, `scripts/web_install_check.py`, tests for receipt validation, and `docs/audit-evidence/2026-11-07/web-installer/` acceptance records (use the actual execution date if later). Update `installer/releases/`, `README.md`, the hardware guide, plan state and Kata p6s9 with measured evidence.
+
+**Interfaces:** `scripts/web-install-check --board a1s|s3 --release PATH --out DIRECTORY` checks artifact identities and records separate manual browser checkpoints, UART observations, device state and verdicts. It must reject incomplete evidence; it does not assert a browser action occurred because a person opened a URL.
+
+- [ ] Write failing receipt tests for wrong image/chip/board, missing manual checkpoints, wrong password marked successful, absent persistence verification, missing audio evidence and incomplete cleanup. Run RED, implement validation and run GREEN.
+- [ ] Parent identifies the physical boards and ports, retains current settings/recovery images, and presents the exact proposed flash/erase scope for hardware authorization. Existing approval of a design does not authorize erasing an unidentified attached device. Do not erase office credentials or reset a speaker's unrelated session.
+- [ ] Serve the real candidate page over HTTPS and manually install on each board through a supported browser. Retain installed image identity, port/transport and the user's actual erase choice. Provision, power-cycle, reconnect, open the dashboard and compare saved unrelated settings. Capture password-failure, interrupted-setup, stopped-working-network repair and replacement-power-loss results. Verify raw serial packet bytes under ordinary logging.
+- [ ] Measure both boards with the existing real stream and Sonos checks: input levels, decode counts, stack/heap headroom and clean shutdown. S3 must meet p6s9's feature, at-least-100-KB-free-internal-RAM-under-Sonos and OTA round-trip/rollback gates using a separately authorized private test configuration; restore the exact public image afterward. Public OTA remains disabled. Keep partial passes and original failures separate.
+- [ ] Run scripts/check for the final candidate, review all changes independently and verify public source/license/relinking artifacts. Never close p6s9 or declare this scope complete with an unvalidated S3 image.
+- [ ] Select the public HTTPS host with Doctor Biz, then publish immutable artifacts and page before activating the accepted releases with Task 5's packager. Public audience is authorized; actual hosting choice remains open. If Sites is selected, use its native publication workflow and request public audience explicitly. Verify the deployed page, asset hashes, manifests, download paths and real browser install from the public URL.
+- [ ] Commit final evidence and documentation, report the actual deployed URL and both board verdicts, and leave any unpassed gate explicit.
+
+## Handoff
+
+Plan self-review must check every approved spec section against these tasks, all cross-task names, each Review Focus test, and the unchanged scope. The implementation method already supplied is sequential clean-context subagent work; no competing implementations are needed. Parent owns integration, canonical verification and all hardware/publication actions.
+
+Next step: Doctor Biz reviews this plan. After approval, begin Task 1 and preserve this checklist in commits. Pause only dependent hardware work if a physical prerequisite is missing; continue independent host/page work without claiming the hardware gates passed.

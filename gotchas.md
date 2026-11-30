@@ -1497,3 +1497,48 @@ release and binary assets return 404. Mise reports its last tag-format fallback,
 which can look like a prefix error. Pin the available 0.19.0 installer; keep the
 explicit Rust toolchain 1.98.1.0 and ESP-IDF 5.5.5 unchanged. Existing local tool
 caches hid this failure, so verify installer changes with empty data/cache dirs.
+
+Public installer scope approved November 7: support both the existing A1S
+ES8388 v1 and S3 DevKitC-1-N16R8 with the PCBArtists ES8388 module. Public
+images have no private credentials or shared OTA token; OTA starts disabled.
+The approved design is docs/superpowers/specs/2026-11-07-public-web-installer-design.md.
+The S3 port and physical acceptance remain outstanding; a page entry is not support.
+
+USB provisioning must account for two pinned storage behaviors: ESP-IDF 5.5.5
+defaults to WIFI_STORAGE_FLASH (esp_wifi.h), so use WIFI_STORAGE_RAM for trials
+and one application-owned credential record. esp-idf-svc 0.53.0's EspNvs::set_blob
+erases the previous key before setting/committing it (src/nvs.rs); do not assume
+that helper preserves the old configuration on a failed replacement.
+
+Sonos recovery is an appliance flow (Doctor Biz, November 7): people must not
+find a random IP address or open the dashboard to press Play after power loss.
+73qa must restore established playback intent automatically, including with
+continuous input and delayed network/speaker availability. A dashboard-only
+fallback does not satisfy recovery; preserve known Stop/takeover and describe
+the limits of detecting actions made while the board was off.
+
+Factory-to-OTA migration needs initial metadata (November 11, Kata 71b3).
+The old 1 MB factory app starts at 0x10000, which becomes the new 8 KB otadata
+partition. Flashing with scripts/flash's image parameters left old app bytes there: boot logged invalid
+OTA data and ran ota_0 with unknown state. On this backed-up fresh board only,
+clearing otadata let IDF 5.5.5 set ota_seq=1/VALID without changing NVS or the app.
+Do not apply that reset to routine updates: it discards selection/rollback history.
+Public install bundles must initialize metadata for nonblank factory migrations,
+not just already-erased flash. Evidence: docs/audit-evidence/2026-11-11/a1s-install.md.
+
+Doctor Biz's A1S LINE IN is connected to this workstation's analog output.
+Before asking for a separate audio source, inspect PipeWire streams and send a
+bounded low-level test signal. On November 11, an eight-second -20 dBFS tone
+at the existing 40% output volume raised board input from -66 to -46 dBFS.
+Opening /dev/ttyUSB0 with pyserial reset this attached board even with DTR/RTS
+set false before open. Avoid serial attachment during playback/recovery tests;
+that reset is an intervention, not evidence of spontaneous power loss.
+
+Sonos last_error can outlive the observation failure that set it. A successful
+Stopped/Paused reply ends local delivery but may retain historical EAGAIN;
+do not infer the stop cause from that field alone (n03f). The November 11
+diagnostic reproduced a receiver reset and STOPPED with no control error,
+after a 104-frame catch-up skip and multi-second writable waits. A selected
+group follower resolves through its coordinator, so testing a saved Play:5
+target does not prove direct Play:5 transport. Preserve and restore topology
+when an explicitly approved standalone comparison changes that grouping.

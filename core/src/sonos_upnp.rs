@@ -216,11 +216,26 @@ fn request(
     body: &str,
     deadline: Instant,
 ) -> io::Result<Vec<u8>> {
-    let socket = TcpStream::connect_timeout(&peer, remaining(deadline)?)?;
+    let context = |phase, error: io::Error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "Sonos {} {phase}: {error}",
+                action.map(|(_, method)| method).unwrap_or("description")
+            ),
+        )
+    };
+    let socket = TcpStream::connect_timeout(
+        &peer,
+        remaining(deadline).map_err(|error| context("connect", error))?,
+    )
+    .map_err(|error| context("connect", error))?;
     let extra=action.map(|(service,method)|format!("Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"{service}#{method}\"\r\n")).unwrap_or_default();
     let req=format!("{} {path} HTTP/1.1\r\nHost: {peer}\r\nConnection: close\r\n{extra}Content-Length: {}\r\n\r\n{body}",if action.is_some(){"POST"}else{"GET"},body.len());
-    DeadlineWriter::new(&socket).write_all_before(req.as_bytes(), deadline)?;
-    response(DeadlineReader::new(&socket, deadline))
+    DeadlineWriter::new(&socket)
+        .write_all_before(req.as_bytes(), deadline)
+        .map_err(|error| context("send", error))?;
+    response(DeadlineReader::new(&socket, deadline)).map_err(|error| context("response", error))
 }
 fn response(mut reader: impl Read) -> io::Result<Vec<u8>> {
     let mut head = Vec::new();
@@ -1099,6 +1114,48 @@ mod tests {
         }
         h.join().unwrap();
     }
+    #[test]
+    fn failed_control_request_identifies_action_and_connect_phase() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let peer = listener.local_addr().unwrap();
+        drop(listener);
+        let error = request(
+            peer,
+            "/control",
+            Some((AV, "GetMediaInfo")),
+            "",
+            Instant::now() + Duration::from_secs(1),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
+        assert!(
+            error.to_string().contains("GetMediaInfo connect"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn slow_control_response_names_action_without_hiding_timeout_kind() {
+        let (peer, server) = serve_replies(vec![String::new()], Duration::from_millis(150), false);
+        let error = request(
+            peer,
+            "/control",
+            Some((AV, "GetTransportInfo")),
+            "",
+            Instant::now() + Duration::from_millis(60),
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(matches!(
+            error.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+        ));
+        assert!(
+            error.to_string().contains("GetTransportInfo response"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn trickled_socket_obeys_absolute_deadline() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

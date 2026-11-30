@@ -888,7 +888,7 @@ mod device {
         nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault},
         sys,
     };
-    use esp_shazam_core::sonos_upnp::Client;
+    use esp_shazam_core::sonos_upnp::{Client, TransportState};
     use std::{
         net::{Ipv4Addr, SocketAddr, UdpSocket},
         sync::{
@@ -1248,6 +1248,9 @@ mod device {
                         Ok(()) => {
                             // Reconnect observes status only. It never creates/reclaims an intent.
                             self.status.lock().unwrap().state = State::Stopped;
+                            log::info!(
+                                "sonos: reconnected for observation; playback remains stopped"
+                            );
                         }
                         Err(error) => {
                             // connect() installs a client only on success, so the session is Idle.
@@ -1271,6 +1274,7 @@ mod device {
         }
 
         fn fail(&mut self, error: anyhow::Error) {
+            let failed_state = self.status.lock().unwrap().state;
             self.queue.clear();
             self.policy
                 .update(self.now(), protocol::AutoplayEvent::OwnershipLost);
@@ -1282,6 +1286,8 @@ mod device {
             status.active_player_id = None;
             status.state = State::Error;
             status.last_error = Some(error.to_string());
+            drop(status);
+            log::warn!("sonos: session failed state={failed_state:?}: {error:#}");
         }
 
         fn save(&mut self, config: SonosConfig) -> Result<()> {
@@ -1666,6 +1672,11 @@ mod device {
                     lease,
                 )
             });
+            let terminal =
+                observed.as_ref().ok().copied().flatten().filter(|state| {
+                    matches!(state, TransportState::Stopped | TransportState::Paused)
+                });
+            let was_recovering = recovery.is_some();
             let mut seed = 0u32;
             if recovery.is_none() && observed.as_ref().is_err_and(recoverable_observation_error) {
                 // SAFETY: the SDK writes exactly the supplied seed's byte length.
@@ -1688,6 +1699,11 @@ mod device {
                 self.session = std::mem::replace(&mut self.session, Session::Idle).released();
                 self.policy
                     .update(self.now(), protocol::AutoplayEvent::OwnershipLost);
+            }
+            if let Some(transport) = terminal {
+                log::info!(
+                    "sonos: observed terminal transport={transport:?} recovering={was_recovering}"
+                );
             }
             Ok(())
         }
