@@ -310,3 +310,83 @@ test('the system page renders firmware, slots, memory, capture, listeners and ne
   assert.equal(p.get('system-slot').textContent, '?');
   assert.equal(p.get('system-stacks').textContent, 'not reported yet');
 });
+
+const health = (overrides = {}) => ({ mode: 'normal', boot_count: 7, consecutive_failures: 0, last_reset: 'software',
+  last_failure: 'encoder_terminal', healthy_for_s: 412, capture: 'ok', encoder: 'healthy', network: 'up', ...overrides });
+
+test('the system page shows the health record as text and keeps the safe-mode notice hidden in normal mode', () => {
+  const p = page('system');
+  p.sandbox.renderHealth(health());
+  assert.equal(p.get('system-safe').hidden, true);
+  assert.equal(p.get('system-mode').textContent, 'normal');
+  assert.equal(p.get('system-boots').textContent, '7 since power-on · 0 failed in a row');
+  assert.equal(p.get('system-last-reset').textContent, 'software');
+  assert.equal(p.get('system-last-failure').textContent, 'encoder terminal');
+  assert.equal(p.get('system-healthy').textContent, '6 min 52 s');
+  assert.equal(p.get('system-subsystems').textContent, 'capture ok · encoder healthy · network up');
+  p.sandbox.renderHealth(health({ last_failure: null, last_reset: 'power_on', boot_count: 1, healthy_for_s: 0 }));
+  assert.equal(p.get('system-last-failure').textContent, 'none');
+  assert.equal(p.get('system-last-reset').textContent, 'power on');
+  // A board without the endpoint degrades to question marks, never throws.
+  p.sandbox.renderHealth(null);
+  assert.equal(p.get('system-mode').textContent, '?');
+  assert.equal(p.get('system-safe').hidden, true);
+});
+
+test('safe mode leads with the failure and offers Resume', () => {
+  const p = page('system');
+  p.sandbox.renderHealth(health({ mode: 'safe', consecutive_failures: 3, last_reset: 'task_wdt', last_failure: 'capture_stalled',
+    healthy_for_s: 0, capture: 'off', encoder: 'off' }));
+  assert.equal(p.get('system-safe').hidden, false);
+  assert.match(p.get('system-safe-reason').textContent, /^Normal operation stopped after 3 failed boots in a row\. Last failure: capture stalled; last reset: task wdt\./);
+  assert.equal(p.get('system-resume').disabled, false);
+  assert.equal(p.get('system-mode').textContent, 'safe');
+  assert.equal(p.get('system-subsystems').textContent, 'capture off · encoder off · network up');
+  const html = fs.readFileSync('firmware/src/system.html', 'utf8');
+  assert.ok(html.indexOf('id="system-safe"') < html.indexOf('id="system-firmware-heading"'), 'the notice comes before the facts');
+});
+
+test('Resume posts the action once and reports the restart or the refusal', async () => {
+  const p = page('system');
+  p.sandbox.renderHealth(health({ mode: 'safe', consecutive_failures: 3 }));
+  const requests = [];
+  p.sandbox.fetch = async (url, options) => { requests.push([url, options.method, options.body]); return { ok: true, json: async () => ({ accepted: true }) }; };
+  await p.sandbox.sendResume();
+  assert.deepEqual(requests, [['/api/health', 'POST', '{"action":"resume"}']]);
+  assert.equal(p.get('system-resume').disabled, true);
+  assert.match(p.get('system-resume-status').textContent, /^Restarting/);
+  await p.sandbox.sendResume();
+  assert.equal(requests.length, 1, 'a disabled button sends nothing');
+  // Still in safe mode on the next poll: the request stays pending.
+  p.sandbox.renderHealth(health({ mode: 'safe', consecutive_failures: 3 }));
+  assert.equal(p.get('system-resume').disabled, true);
+  // Back in normal mode: the notice goes and the button is ready for another day.
+  p.sandbox.renderHealth(health({ consecutive_failures: 2 }));
+  assert.equal(p.get('system-safe').hidden, true);
+  assert.equal(p.get('system-resume').disabled, false);
+  assert.equal(p.get('system-resume-status').textContent, '');
+
+  const refused = page('system');
+  refused.sandbox.renderHealth(health({ mode: 'safe', consecutive_failures: 3 }));
+  refused.sandbox.fetch = async () => ({ ok: false, json: async () => ({ error: 'Invalid health action' }) });
+  await refused.sandbox.sendResume();
+  assert.equal(refused.get('system-resume-status').textContent, 'Invalid health action');
+  assert.equal(refused.get('system-resume').disabled, false);
+});
+
+test('the system page refresh works in safe mode, where only health and updates answer', async () => {
+  const p = page('system');
+  const answers = { '/api/health': health({ mode: 'safe', consecutive_failures: 3 }),
+    '/api/ota': { running: 'ota_0', boot: 'ota_0', running_state: 'valid', validated: true, enabled: true, update_slot: 'ota_1', update_slot_bytes: 2031616 } };
+  p.sandbox.fetch = async (url) => (answers[url] ? { ok: true, json: async () => answers[url] } : { ok: false, json: async () => ({}) });
+  await p.sandbox.refreshSystem();
+  assert.match(p.get('system-status').textContent, /^updated /);
+  assert.equal(p.get('system-safe').hidden, false);
+  assert.match(p.get('system-slot').textContent, /^ota_0 \(valid, validated\)/);
+  assert.equal(p.get('system-image').textContent, '?');
+  // In normal mode a missing metrics answer is still an unreachable board, as before.
+  answers['/api/health'] = health();
+  await p.sandbox.refreshSystem();
+  assert.equal(p.get('system-status').textContent, 'board unreachable, retrying…');
+  assert.equal(p.get('system-mode').textContent, 'normal');
+});

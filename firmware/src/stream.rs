@@ -6,7 +6,7 @@ use std::io;
 use std::net::{SocketAddr, TcpStream};
 #[cfg(feature = "admission-resources")]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use anyhow::Result;
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::mdns::EspMdns;
 use esp_idf_svc::sys;
+use esp_shazam_core::appliance_health::{Encoder, Reason as HealthReason};
 use esp_shazam_core::stream_buffer::{BufferPreset, OutputFormat};
 use esp_shazam_core::stream_http::{
     self, DeadlineWriter, Format, ListenerPolicy, Route, Status, StreamRequest, WriterDiagnostics,
@@ -46,6 +47,26 @@ use crate::threads::ThreadSpec;
 use crate::stream_runtime::{Epoch, Runtime, Worker};
 static LISTENERS: OnceLock<Arc<Capacity>> = OnceLock::new();
 static RUNTIME: OnceLock<Arc<Runtime>> = OnceLock::new();
+
+/// Set when the encoder thread returns: nothing publishes compressed audio after that.
+static ENCODER_STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// The shared encoder as the health supervisor sees it. Lock-free. Before `start` there is no
+/// encoder, which reads as stopped.
+pub(crate) fn encoder_state() -> Encoder {
+    use crate::stream_runtime::health::State;
+    let Some(runtime) = RUNTIME.get() else {
+        return Encoder::Stopped;
+    };
+    if ENCODER_STOPPED.load(Ordering::Relaxed) {
+        return Encoder::Stopped;
+    }
+    match runtime.health.state() {
+        State::Healthy => Encoder::Healthy,
+        State::ResetRequested | State::Recovering => Encoder::Recovering,
+        State::Terminal => Encoder::Terminal,
+    }
+}
 
 pub(crate) fn try_active_format() -> Option<OutputFormat> {
     RUNTIME.get()?.try_active_format()
@@ -221,9 +242,9 @@ fn reap(reaper: &CloseReaper) {
             Err(_failure) => {
                 // Keep the failure's owned socket alive through restart: its state is unknown
                 // and its slot was already released, so no listener may reuse it silently.
-                // Logging here could block recovery on a lock held by another task.
-                // SAFETY: ESP-IDF is initialized, and restart never returns or unwinds.
-                unsafe { esp_idf_svc::sys::esp_restart() }
+                // Logging here could block recovery on a lock held by another task;
+                // the restart path never logs, returns or unwinds.
+                crate::health::restart(HealthReason::SocketCloseFailed)
             }
         }
     });
@@ -288,8 +309,10 @@ pub fn start(ring: SharedStreamRing, mdns: &mut EspMdns, network: Network) -> Re
     log::info!("stream-capacity-layout: slot={} owner={} intent={} registry={} mutex_registry={} arc_data_offset={} arc_allocation={} native_mutex_backing=excluded allocator_overhead=excluded", layout[0], layout[1], layout[2], layout[3], layout[4], layout[5], layout[6]);
     let encoder_listeners = listeners.clone();
     let (encoder_raw, encoder_runtime) = (ring.clone(), runtime.clone());
-    ENCODER_THREAD
-        .spawn(move || encode(encoder_raw, encoder_runtime, encoder_listeners, worker))?;
+    ENCODER_THREAD.spawn(move || {
+        encode(encoder_raw, encoder_runtime, encoder_listeners, worker);
+        ENCODER_STOPPED.store(true, Ordering::Relaxed);
+    })?;
     let gate = Arc::new(crate::stream_admission::StartupGate::new());
     // Startup-only receipt: retain these stacks through native Sonos/TLS setup.
     // SAFETY: heap capability queries are read-only after ESP-IDF initialization.

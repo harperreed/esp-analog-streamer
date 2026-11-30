@@ -527,7 +527,7 @@ On 2026-10-03 it took 12618 ms at ESP-IDF's default 160 MHz, and 10526 ms in a t
 - Generating the test signal, `chord_and_chirp(12)`, takes about 19 s on the ESP32 at 160 MHz (libm `sinf` on large arguments). The probe doesn't time it; keep it out of anything timed.
 
 ## Long work on the main task trips the task watchdog
-`main` runs on core 0, so a fingerprint there starves IDLE0. The watchdog then prints a backtrace every 5 s (no panic by default). The prints double as a rough profiler: decode the addresses with `xtensa-esp32-elf-addr2line -fC -e firmware/target/xtensa-esp32-espidf/release/esp-shazam`; the tool sits under `firmware/.embuild/espressif/tools/xtensa-esp-elf/`. Long-running work belongs on core 1, where Task 9's recognizer runs, because `sdkconfig.defaults` watches only CPU 0's idle task.
+`main` runs on core 0, so a fingerprint there starves IDLE0. Since 2026-11-29 the watchdog panics and resets the board after 10 s (see "The health supervisor owns restarts"); before that it printed a backtrace every 5 s. The panic backtrace still shows where the time went: decode the addresses with `xtensa-esp32-elf-addr2line -fC -e firmware/target/xtensa-esp32-espidf/release/esp-shazam`; the tool sits under `firmware/.embuild/espressif/tools/xtensa-esp-elf/`. Long-running work belongs on core 1, where Task 9's recognizer runs, because `sdkconfig.defaults` watches only CPU 0's idle task.
 
 ## LINE IN is wired to Harper's turntable, not the Mac
 `afplay` can't reach the board. Device audio checks need Harper to play a record, or to move the 3.5 mm cable to the Mac's headphone jack for a test. On its LINE output the turntable read -22 to -28 dBFS at PGA 0 dB (a 3 s sample), so the ES8388 PGA stays at 0 dB. Harper's continuous test source reads about -43 dBFS, and idle sits about -79 dBFS, so the board's quiet threshold is -60 (`firmware/cfg.toml`, SDD Ruling R12). Device checks run against whatever plays.
@@ -1542,3 +1542,30 @@ after a 104-frame catch-up skip and multi-second writable waits. A selected
 group follower resolves through its coordinator, so testing a saved Play:5
 target does not prove direct Play:5 transport. Preserve and restore topology
 when an explicitly approved standalone comparison changes that grouping.
+
+## Private evidence does not live under target/ — 2026-11-29
+
+`target/kata-hardening/` (raw UART, soaks, private cfg copies, the factory flash
+backup) vanished with `target/` between 2026-11-12 and 2026-11-29; cause unknown.
+Keep private evidence in `../esp-shazam-evidence/` beside the repo, outside any build
+directory and outside `git clean -x`. Older docs still cite `target/kata-hardening/`
+paths; those files no longer exist.
+
+## The health supervisor owns restarts, and the watchdog now panics — 2026-11-29
+
+The main task runs `health::supervise` (`firmware/src/health.rs`). Once a second it polls the
+link, reads capture and encoder state from atomics, and feeds the task watchdog only when
+`core::appliance_health::Supervisor` returns `Feed`. Keep that loop free of anything that can
+block: `CONFIG_ESP_TASK_WDT_PANIC=y` with a 10 s timeout resets the board when main or IDLE0
+goes unserved, where it used to print. `health::restart(reason)` is the only `esp_restart` call
+in `firmware/src`. Route every new restart through it, or the boot record in `.rtc_noinit`
+miscounts. Three failed boots in a row (health restarts, panics, watchdog or brownout resets)
+boot into safe mode: Wi-Fi, mDNS, the System page, `/api/health` and OTA only. Five healthy
+minutes clear the count; a power cycle clears the record. Hardware fault runs count too: three
+forced reboots inside five minutes leave the board in safe mode, and a latched terminal encoder
+now reboots after 5 s, which `scripts/encoder-fault-check` does not expect yet. No board has
+run this code (plan `2026-11-29-health-supervisor.md`, task 6).
+
+Opening the UART resets this board as a power-on, which clears the RTC boot record.
+Test the health record over HTTP (`/api/health`, the `health-probe` feature's
+`/api/health-probe/{hang,fail,encoder}` routes), never through a fresh serial session.

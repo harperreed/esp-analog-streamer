@@ -1,5 +1,5 @@
 // ABOUTME: Firmware entry point: LINE IN capture, Wi-Fi, clock, mDNS, the recognizer (unless cfg turns Shazam off), the web server,
-// ABOUTME: and the LINE IN stream on port 8000. The main thread ends up supervising Wi-Fi; everything else runs on its own thread.
+// ABOUTME: and the LINE IN stream on port 8000; or, after repeated failures, safe mode. The main thread ends up supervising health and Wi-Fi.
 
 mod audio_in;
 mod capture_failure_telemetry;
@@ -8,6 +8,7 @@ mod capture_fixture;
 mod close_reaper;
 pub mod codec;
 pub mod config;
+mod health;
 pub mod i2s_capture;
 mod input_gain;
 mod listener_telemetry;
@@ -29,33 +30,46 @@ mod stream_workers;
 pub mod threads;
 mod web;
 
+use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::Result;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
+use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
+use esp_shazam_core::appliance_health::{Mode, Reason};
 use esp_shazam_core::store::SongStore;
 
 use config::CONFIG;
 
-pub fn run() -> Result<()> {
-    let result = run_inner();
+/// How long a failed boot's last log lines get to leave the UART before the restart.
+const BOOT_FAILURE_LOG_DRAIN: Duration = Duration::from_secs(5);
+
+/// Never returns. A boot that fails is not left half-started: it restarts with `boot_failed`,
+/// and after repeated failures the next boot comes up in safe mode.
+pub fn run() -> ! {
+    let Err(error) = run_inner();
     #[cfg(feature = "startup-capture-trace")]
-    if result.is_err() {
-        startup_capture_trace::export(&mut [0; 2]);
-    }
-    result
+    startup_capture_trace::export(&mut [0; 2]);
+    log::error!("boot failed: {error:#}");
+    std::thread::sleep(BOOT_FAILURE_LOG_DRAIN);
+    health::restart(Reason::BootFailed)
 }
 
-fn run_inner() -> Result<()> {
+fn run_inner() -> Result<Infallible> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    let mode = health::begin();
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;
+    if mode == Mode::Safe {
+        return run_safe(peripherals.modem, sysloop, nvs);
+    }
 
     // I2S first: the codec locks onto MCLK and LRCK when its state machines restart.
     #[cfg(feature = "startup-capture-trace")]
@@ -134,7 +148,23 @@ fn run_inner() -> Result<()> {
         log::info!("shazam: disabled by cfg");
     }
 
-    net::supervise(wifi)
+    health::supervise(wifi, Mode::Normal)
+}
+
+/// Safe mode: whatever kept failing is left off. No codec, capture, stream server, Sonos or
+/// recognizer; only Wi-Fi, the mDNS name and the reduced web server, so the board can be
+/// inspected and updated. A pending over-the-air image is not marked valid here: it has not
+/// shown that it works.
+fn run_safe(
+    modem: Modem<'static>,
+    sysloop: EspSystemEventLoop,
+    nvs: EspDefaultNvsPartition,
+) -> Result<Infallible> {
+    log::warn!("health: safe mode: Wi-Fi, mDNS and the update server only");
+    let wifi = net::start_wifi(modem, sysloop, nvs, CONFIG.wifi_ssid, CONFIG.wifi_pass)?;
+    let _mdns = net::start_mdns(CONFIG.hostname)?;
+    let _server = web::start_safe()?;
+    health::supervise(wifi, Mode::Safe)
 }
 
 mod device_metrics;

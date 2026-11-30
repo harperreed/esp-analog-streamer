@@ -1,4 +1,4 @@
-// ABOUTME: Serves now-playing data and bounded, queued Sonos controls to the local web page.
+// ABOUTME: Serves now-playing data and bounded, queued Sonos controls to the local web page, or only health and updates in safe mode.
 // ABOUTME: Body reads have an absolute deadline; handlers never wait for speaker I/O.
 
 #[cfg(target_os = "espidf")]
@@ -15,11 +15,18 @@ mod device {
     use crate::input_gain::ApplyError;
     use crate::recognizer::SharedStore;
     use crate::sonos::{Command, Handle, Refusal};
+    use esp_shazam_core::appliance_health;
     use esp_shazam_core::input_gain;
     use esp_shazam_core::sonos_queue::{self as queue, Endpoint, QUEUE_PATH};
     use esp_shazam_core::sonos_web::{self, Action};
 
     const INDEX_HTML: &str = include_str!("index.html");
+    const SYSTEM_HTML: &str = include_str!("system.html");
+    const APP_JS: &str = include_str!("app.js");
+    const STYLE_CSS: &str = include_str!("style.css");
+    const HTML: &str = "text/html; charset=utf-8";
+    const SCRIPT: &str = "text/javascript; charset=utf-8";
+    const STYLE: &str = "text/css; charset=utf-8";
 
     /// Headers of every JSON answer.
     const JSON: [(&str, &str); 2] = [
@@ -42,103 +49,94 @@ mod device {
         Ok(())
     }
 
-    /// Keep the returned server alive: dropping it stops serving.
-    pub fn start(
-        store: SharedStore,
-        sonos: Handle,
-        input: std::sync::Arc<crate::input_gain::Handle>,
-    ) -> Result<EspHttpServer<'static>> {
-        // Handlers run on httpd's task: 10 KiB of stack, above the 6 KiB default, as headroom.
-        // Metrics requests sample the HTTP owner's historical stack watermark.
-        // The JSON body grows on the heap.
-        let mut server = EspHttpServer::new(&Configuration {
+    /// Handlers run on httpd's task: 10 KiB of stack, above the 6 KiB default, as headroom.
+    /// Metrics requests sample the HTTP owner's historical stack watermark.
+    /// The JSON body grows on the heap.
+    fn server() -> Result<EspHttpServer<'static>> {
+        Ok(EspHttpServer::new(&Configuration {
             stack_size: 10 * 1024,
             ..Default::default()
-        })?;
-        server.fn_handler::<anyhow::Error, _>("/", Method::Get, |request| {
+        })?)
+    }
+
+    fn register_page(
+        server: &mut EspHttpServer<'static>,
+        path: &str,
+        content_type: &'static str,
+        body: &'static str,
+    ) -> Result<()> {
+        server.fn_handler::<anyhow::Error, _>(path, Method::Get, move |request| {
             request
-                .into_response(
-                    200,
-                    Some("OK"),
-                    &[("Content-Type", "text/html; charset=utf-8")],
-                )?
-                .write_all(INDEX_HTML.as_bytes())?;
+                .into_response(200, Some("OK"), &[("Content-Type", content_type)])?
+                .write_all(body.as_bytes())?;
             Ok(())
         })?;
-        for (path, content_type, body) in [
-            (
-                "/settings",
-                "text/html; charset=utf-8",
-                include_str!("settings.html"),
-            ),
-            (
-                "/system",
-                "text/html; charset=utf-8",
-                include_str!("system.html"),
-            ),
-            (
-                "/app.js",
-                "text/javascript; charset=utf-8",
-                include_str!("app.js"),
-            ),
-            (
-                "/style.css",
-                "text/css; charset=utf-8",
-                include_str!("style.css"),
-            ),
+        Ok(())
+    }
+
+    /// Hardware acceptance only: each route sets one diagnostic request for the main task.
+    #[cfg(feature = "health-probe")]
+    fn register_health_probe(server: &mut EspHttpServer<'static>) -> Result<()> {
+        for (path, code) in [
+            ("/api/health-probe/hang", 1u8),
+            ("/api/health-probe/fail", 2),
+            ("/api/health-probe/encoder", 3),
         ] {
             server.fn_handler::<anyhow::Error, _>(path, Method::Get, move |request| {
-                request
-                    .into_response(200, Some("OK"), &[("Content-Type", content_type)])?
-                    .write_all(body.as_bytes())?;
-                Ok(())
+                crate::health::PROBE.store(code, std::sync::atomic::Ordering::Relaxed);
+                json(request, 202, &JSON, br#"{"accepted":true}"#)
             })?;
         }
-        server.fn_handler::<anyhow::Error, _>("/api/state", Method::Get, move |request| {
-            let body = store
-                .lock()
-                .map_err(|_| anyhow!("song store lock poisoned"))?
-                .state_json();
-            json(request, 200, &JSON, body.as_bytes())
-        })?;
-        let metrics = sonos.clone();
-        server.fn_handler::<anyhow::Error, _>("/api/metrics", Method::Get, move |request| {
-            let settings = metrics.metrics_settings();
-            let network = metrics.metrics_network();
-            // Metadata guards have ended. NULL measures this HTTP owner in bytes.
-            // This historical watermark precedes this response write; later requests
-            // include earlier writes, rather than predicting the current peak.
-            let http_stack_free_bytes = Some(unsafe {
-                esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut())
-            });
-            let prepared = crate::device_metrics::prepare_response(
-                &crate::device_metrics::CACHE,
-                || unsafe { esp_idf_svc::sys::esp_timer_get_time() } as u64,
-                crate::device_metrics_identity::IDENTITY.get().copied(),
-                settings,
-                network,
-                http_stack_free_bytes,
-                || {
-                    crate::listener_observation::REGISTRY
-                        .sample(|| unsafe { esp_idf_svc::sys::esp_timer_get_time() } as u64)
-                },
+        Ok(())
+    }
+
+    /// The safe-mode server: the System page, the health record with Resume, and over-the-air
+    /// updates. Nothing here touches capture, the stream or Sonos, which safe mode never starts.
+    /// Keep the returned server alive: dropping it stops serving.
+    pub fn start_safe() -> Result<EspHttpServer<'static>> {
+        let mut server = server()?;
+        for (path, content_type, body) in [
+            ("/", HTML, SYSTEM_HTML),
+            ("/system", HTML, SYSTEM_HTML),
+            ("/app.js", SCRIPT, APP_JS),
+            ("/style.css", STYLE, STYLE_CSS),
+        ] {
+            register_page(&mut server, path, content_type, body)?;
+        }
+        register_health(&mut server)?;
+        #[cfg(feature = "health-probe")]
+        register_health_probe(&mut server)?;
+        register_ota(&mut server)?;
+        server.fn_handler::<anyhow::Error, _>("/api/health", Method::Post, |mut request| {
+            let socket = RequestSocket::of(&mut request)?;
+            let body = socket.json_body::<{ appliance_health::MAX_BODY_BYTES }>(
+                &mut request,
+                Duration::from_secs(2),
             );
-            let (code, body) = match &prepared {
-                Ok(body) => (200, body.as_slice()),
-                Err(
-                    ResponseError::Unavailable(Unavailable::Contended | Unavailable::Poisoned)
-                    | ResponseError::Allocation
-                    | ResponseError::Serialization,
-                ) => (503, b"{\"error\":\"metrics_unavailable\"}".as_slice()),
+            let (code, body) = match body.as_deref().map(appliance_health::parse_request) {
+                Err(error) => (error.status(), error.body(appliance_health::MAX_BODY_BYTES)),
+                Ok(None) => (400, error_json("Invalid health action")),
+                Ok(Some(appliance_health::Request::Resume {})) => {
+                    // The main task restarts a poll later, after this answer has left.
+                    crate::health::request_resume();
+                    (202, r#"{"accepted":true,"restarting_in_s":2}"#.to_owned())
+                }
             };
-            json(request, code, &JSON, body)
+            json(request, code, &JSON_CLOSE, body.as_bytes())?;
+            drop(socket);
+            Ok(())
         })?;
-        let status = sonos.clone();
-        server.fn_handler::<anyhow::Error, _>("/api/sonos", Method::Get, move |request| {
-            let body = serde_json::to_vec(&status.snapshot())?;
-            json(request, 200, &JSON, &body)
+        Ok(server)
+    }
+
+    fn register_health(server: &mut EspHttpServer<'static>) -> Result<()> {
+        server.fn_handler::<anyhow::Error, _>("/api/health", Method::Get, |request| {
+            json(request, 200, &JSON, crate::health::status_json().as_bytes())
         })?;
-        register_queue(&mut server, sonos.clone())?;
+        Ok(())
+    }
+
+    fn register_ota(server: &mut EspHttpServer<'static>) -> Result<()> {
         server.fn_handler::<anyhow::Error, _>("/api/ota", Method::Get, move |request| {
             let (code, body) = match crate::ota::status(!crate::config::CONFIG.ota_token.is_empty())
             {
@@ -188,6 +186,74 @@ mod device {
             drop(socket);
             Ok(())
         })?;
+        Ok(())
+    }
+
+    /// Keep the returned server alive: dropping it stops serving.
+    pub fn start(
+        store: SharedStore,
+        sonos: Handle,
+        input: std::sync::Arc<crate::input_gain::Handle>,
+    ) -> Result<EspHttpServer<'static>> {
+        let mut server = server()?;
+        for (path, content_type, body) in [
+            ("/", HTML, INDEX_HTML),
+            ("/settings", HTML, include_str!("settings.html")),
+            ("/system", HTML, SYSTEM_HTML),
+            ("/app.js", SCRIPT, APP_JS),
+            ("/style.css", STYLE, STYLE_CSS),
+        ] {
+            register_page(&mut server, path, content_type, body)?;
+        }
+        server.fn_handler::<anyhow::Error, _>("/api/state", Method::Get, move |request| {
+            let body = store
+                .lock()
+                .map_err(|_| anyhow!("song store lock poisoned"))?
+                .state_json();
+            json(request, 200, &JSON, body.as_bytes())
+        })?;
+        let metrics = sonos.clone();
+        server.fn_handler::<anyhow::Error, _>("/api/metrics", Method::Get, move |request| {
+            let settings = metrics.metrics_settings();
+            let network = metrics.metrics_network();
+            // Metadata guards have ended. NULL measures this HTTP owner in bytes.
+            // This historical watermark precedes this response write; later requests
+            // include earlier writes, rather than predicting the current peak.
+            let http_stack_free_bytes = Some(unsafe {
+                esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut())
+            });
+            let prepared = crate::device_metrics::prepare_response(
+                &crate::device_metrics::CACHE,
+                || unsafe { esp_idf_svc::sys::esp_timer_get_time() } as u64,
+                crate::device_metrics_identity::IDENTITY.get().copied(),
+                settings,
+                network,
+                http_stack_free_bytes,
+                || {
+                    crate::listener_observation::REGISTRY
+                        .sample(|| unsafe { esp_idf_svc::sys::esp_timer_get_time() } as u64)
+                },
+            );
+            let (code, body) = match &prepared {
+                Ok(body) => (200, body.as_slice()),
+                Err(
+                    ResponseError::Unavailable(Unavailable::Contended | Unavailable::Poisoned)
+                    | ResponseError::Allocation
+                    | ResponseError::Serialization,
+                ) => (503, b"{\"error\":\"metrics_unavailable\"}".as_slice()),
+            };
+            json(request, code, &JSON, body)
+        })?;
+        let status = sonos.clone();
+        server.fn_handler::<anyhow::Error, _>("/api/sonos", Method::Get, move |request| {
+            let body = serde_json::to_vec(&status.snapshot())?;
+            json(request, 200, &JSON, &body)
+        })?;
+        register_queue(&mut server, sonos.clone())?;
+        register_health(&mut server)?;
+        #[cfg(feature = "health-probe")]
+        register_health_probe(&mut server)?;
+        register_ota(&mut server)?;
         let gain_status = input.clone();
         server.fn_handler::<anyhow::Error, _>("/api/input", Method::Get, move |request| {
             let body = input_gain::status_json(gain_status.gain());
@@ -427,7 +493,7 @@ mod device {
     }
 }
 #[cfg(target_os = "espidf")]
-pub use device::start;
+pub use device::{start, start_safe};
 
 /// Why a POST body was refused before any endpoint saw its content.
 #[derive(Debug, PartialEq, Eq)]

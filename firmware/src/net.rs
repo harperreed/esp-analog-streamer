@@ -1,5 +1,5 @@
 // ABOUTME: Wi-Fi station with a reconnect supervisor, SNTP wall-clock time, and the mDNS name.
-// ABOUTME: ESP-IDF never reconnects by itself, so `supervise` owns the link on the main thread.
+// ABOUTME: ESP-IDF never reconnects by itself, so `LinkSupervisor` owns the link on the main thread.
 
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -73,7 +73,7 @@ pub fn clock_synced() -> bool {
     unix_secs() > CLOCK_SANE_AFTER_SECS
 }
 
-/// Starts Wi-Fi and tries one connect. A failed first connect is logged, not fatal: `supervise` keeps trying.
+/// Starts Wi-Fi and tries one connect. A failed first connect is logged, not fatal: `LinkSupervisor` keeps trying.
 pub fn start_wifi(
     modem: impl WifiModemPeripheral + 'static,
     sysloop: EspSystemEventLoop,
@@ -141,7 +141,7 @@ pub fn start_wifi(
     // SAFETY: a plain call with an enum value; EspWifi::new initialized the driver.
     esp!(unsafe { sys::esp_wifi_set_ps(STREAMING_RADIO.power_save) })?;
     log_radio_policy("started")?;
-    // Blocks for up to 15 s per step; only boot pays that. `supervise` never waits on a connect.
+    // Blocks for up to 15 s per step; only boot pays that. `LinkSupervisor` never waits on a connect.
     match wifi.connect().and_then(|()| wifi.wait_netif_up()) {
         Ok(()) => log_link_up(&wifi, "connected"),
         Err(e) => log::warn!("wifi: connect failed: {e}"),
@@ -154,43 +154,72 @@ pub fn start_wifi(
     })
 }
 
-/// Never returns. Polls the link every second. While the station is off the AP, it starts a
-/// non-blocking connect attempt every 5 s, so the board rejoins within one attempt of the AP returning.
-pub fn supervise(station: WifiStation) -> ! {
-    let WifiStation {
-        mut wifi,
-        network,
-        _events,
-    } = station;
-    let mut up = link_up(&wifi);
-    // Until the first time the link comes up, that event is "connected", not "reconnected".
-    let mut ever_up = up;
-    let mut last_attempt: Option<Instant> = None;
-    loop {
-        std::thread::sleep(LINK_POLL);
-        let snapshot = observe_link(&wifi, &network);
-        if snapshot.address.is_some() {
-            if !up {
-                log_link_up(&wifi, if ever_up { "reconnected" } else { "connected" });
-                up = true;
-                ever_up = true;
-            }
-            continue;
+/// Owns the station after boot. Its caller polls it about once a second. While the station is
+/// off the AP, a poll starts a non-blocking connect attempt every 5 s, so the board rejoins
+/// within one attempt of the AP returning.
+pub struct LinkSupervisor {
+    station: WifiStation,
+    up: bool,
+    /// Until the first time the link comes up, that event is "connected", not "reconnected".
+    ever_up: bool,
+    last_attempt: Option<Instant>,
+}
+
+impl LinkSupervisor {
+    pub fn new(station: WifiStation) -> Self {
+        let up = link_up(&station.wifi);
+        Self {
+            station,
+            up,
+            ever_up: up,
+            last_attempt: None,
         }
-        if up {
+    }
+
+    /// Looks at the link once and never waits on a connect. True while the station holds an address.
+    pub fn poll(&mut self) -> bool {
+        let wifi = &mut self.station.wifi;
+        let snapshot = observe_link(wifi, &self.station.network);
+        if snapshot.address.is_some() {
+            if !self.up {
+                let event = if self.ever_up {
+                    "reconnected"
+                } else {
+                    "connected"
+                };
+                log_link_up(wifi, event);
+                self.up = true;
+                self.ever_up = true;
+            }
+            return true;
+        }
+        if self.up {
             log::warn!("wifi: disconnected");
-            up = false;
+            self.up = false;
         }
         // Joined but without an IP means DHCP is still at work: leave the link alone.
         let joined = wifi.is_connected().unwrap_or(false);
-        let attempt_due = last_attempt.is_none_or(|at| at.elapsed() >= RETRY_INTERVAL);
+        let attempt_due = self
+            .last_attempt
+            .is_none_or(|at| at.elapsed() >= RETRY_INTERVAL);
         if !joined && attempt_due {
-            last_attempt = Some(Instant::now());
+            self.last_attempt = Some(Instant::now());
             // Fails when an attempt is still running ("sta is connecting"); that one carries on.
             if let Err(e) = wifi.wifi_mut().connect() {
                 log::debug!("wifi: connect attempt not started: {e}");
             }
         }
+        false
+    }
+}
+
+/// Never returns. Keeps the link up for a diagnostic image that runs without the appliance
+/// health supervisor; the production firmware polls from `health::supervise`.
+pub fn supervise(station: WifiStation) -> ! {
+    let mut link = LinkSupervisor::new(station);
+    loop {
+        std::thread::sleep(LINK_POLL);
+        link.poll();
     }
 }
 

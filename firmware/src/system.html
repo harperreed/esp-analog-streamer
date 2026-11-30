@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- ABOUTME: The board's system page served at /system: firmware and slots, memory, capture, listeners, network and stacks. -->
-<!-- ABOUTME: Reads /api/metrics, /api/ota and /api/input every five seconds through the shared page script; nothing here changes state. -->
+<!-- ABOUTME: The board's system page served at /system: health, firmware and slots, memory, capture, listeners, network and stacks. -->
+<!-- ABOUTME: Reads /api/health, /api/metrics, /api/ota and /api/input every five seconds through the shared page script; only safe mode's Resume changes state. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -15,6 +15,22 @@
   <nav><a href="/">Playback</a> · <a href="/settings">Settings</a></nav>
   <h1>System</h1>
   <p class="muted" id="system-status" role="status">connecting…</p>
+  <section id="system-safe" aria-labelledby="system-safe-heading" hidden>
+    <h2 id="system-safe-heading">Safe mode</h2>
+    <p id="system-safe-reason"></p>
+    <p><button id="system-resume" type="button">Resume normal operation</button> <span class="muted" id="system-resume-status" role="status"></span></p>
+  </section>
+  <section aria-labelledby="system-health-heading">
+    <h2 id="system-health-heading">Health</h2>
+    <dl class="facts">
+      <dt>Mode</dt><dd id="system-mode"></dd>
+      <dt>Boots</dt><dd id="system-boots"></dd>
+      <dt>Last reset</dt><dd id="system-last-reset"></dd>
+      <dt>Last failure</dt><dd id="system-last-failure"></dd>
+      <dt>Healthy for</dt><dd id="system-healthy"></dd>
+      <dt>Subsystems</dt><dd id="system-subsystems"></dd>
+    </dl>
+  </section>
   <section aria-labelledby="system-firmware-heading">
     <h2 id="system-firmware-heading">Firmware</h2>
     <dl class="facts">
@@ -54,7 +70,7 @@
       <dt>Wi-Fi</dt><dd id="system-network"></dd>
     </dl>
   </section>
-  <p class="muted">Raw: <a href="/api/metrics">/api/metrics</a> · <a href="/api/ota">/api/ota</a> · <a href="/api/input">/api/input</a> · <a href="/api/state">/api/state</a></p>
+  <p class="muted">Raw: <a href="/api/health">/api/health</a> · <a href="/api/metrics">/api/metrics</a> · <a href="/api/ota">/api/ota</a> · <a href="/api/input">/api/input</a> · <a href="/api/state">/api/state</a></p>
 </main>
 </body>
 </html>

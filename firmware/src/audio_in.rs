@@ -5,7 +5,7 @@
 compile_error!("metrics-state-crossover is incompatible with encoder-probe");
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
@@ -13,6 +13,7 @@ use anyhow::Result;
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::gpio::{InputPin, OutputPin};
 use esp_idf_svc::hal::i2s::I2s;
+use esp_shazam_core::appliance_health::{Capture, Reason};
 use esp_shazam_core::audio::{samples_from_i2s_slots, SampleRing, StereoLevelMeter};
 use esp_shazam_core::capture_buffer::CaptureBuffer;
 use esp_shazam_core::capture_health::{Action, CaptureHealth};
@@ -68,6 +69,8 @@ const STALL_MS: u64 = 3_000;
 const RECOVERY_MS: u64 = 3_000;
 static STARTED: AtomicBool = AtomicBool::new(false);
 static RESTART: AtomicBool = AtomicBool::new(false);
+/// The capture ladder's state as a `Capture` code, for the main-task health supervisor.
+static CAPTURE_STATE: AtomicU8 = AtomicU8::new(Capture::Ok as u8);
 static RESTART_FAILURES: Handoff = Handoff::new();
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
@@ -165,11 +168,15 @@ pub fn spawn_capture(
     Ok((ring, stream))
 }
 
+/// Where the capture ladder stands. Lock-free: the health supervisor reads it every second.
+pub fn capture_state() -> Capture {
+    Capture::from_code(CAPTURE_STATE.load(Ordering::Relaxed))
+}
+
 // Checked identity exhaustion cannot safely continue publication. Logging can wait on a
-// task-owned lock, so fatal recovery goes straight to the existing restart path.
+// task-owned lock, so fatal recovery goes straight to the restart path, which never logs.
 fn publication_exhausted() -> ! {
-    // SAFETY: ESP-IDF restart is the existing nonreturning fatal recovery operation.
-    unsafe { esp_idf_svc::sys::esp_restart() }
+    crate::health::restart(Reason::PublicationExhausted)
 }
 
 fn internal_byte_ram(pointer: *const c_void) -> bool {
@@ -466,18 +473,22 @@ fn supervise(raw: SharedStreamRing) -> ! {
     );
     loop {
         crate::stream::supervise_encoder(&mut encoder_health, &raw, micros());
-        match health.observe(micros() / 1_000, FRAMES.load(Ordering::Relaxed)) {
-            Action::None => {}
+        let state = match health.observe(micros() / 1_000, FRAMES.load(Ordering::Relaxed)) {
             Action::Restart => {
                 RESTART.store(true, Ordering::Release);
                 HEALTH_RESTART_REQUESTS.fetch_add(1, Ordering::Relaxed);
+                Capture::Restarting
             }
-            Action::Reboot => {
-                // Do not wait for asynchronous metrics/UART. IDF's restart internals can
-                // still wait on Wi-Fi/locks; this call is not a hard reboot-time guarantee.
-                unsafe { esp_idf_svc::sys::esp_restart() }
-            }
-        }
+            // This task only asks. The main-task health supervisor reads the request within
+            // its one-second poll and restarts with `capture_stalled`. A hung main task cannot
+            // hold the reboot back for long: it then stops feeding the task watchdog, which
+            // resets the board within its timeout. Before the boot completes, the boot
+            // deadline is that bound.
+            Action::Reboot => Capture::RebootRequested,
+            Action::None if health.recovering() => Capture::Restarting,
+            Action::None => Capture::Ok,
+        };
+        CAPTURE_STATE.store(state.code(), Ordering::Relaxed);
         #[cfg(feature = "listener-frame-state")]
         crate::listener_frame_state::observe(&mut frame_sampler);
         if sampling.due(micros(), 1_000_000) && metrics_observer_enabled() {
