@@ -26,6 +26,11 @@ opt-level = 3
 [profile.release.package.chfft]
 opt-level = 3
 
+# The Sendspin protocol is not a hot path: a handshake, a few JSON messages, and a 16 KiB copy
+# into hardware AES twelve times a second. Smallest code wins (measured 2026-12-01).
+[profile.release.package.esp-shazam-sendspin]
+opt-level = "z"
+
 [profile.dev]
 debug = true
 opt-level = "z"
@@ -58,6 +63,7 @@ esp-idf-svc = "=0.53.0"
 esp-idf-sys = "=0.38.1"
 esp-shazam-core = { path = "../core" }
 esp-shazam-mp3 = { path = "../mp3" }
+esp-shazam-sendspin = { path = "../sendspin" }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

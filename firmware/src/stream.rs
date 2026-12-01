@@ -92,6 +92,11 @@ pub fn select_format(
         runtime.switch(format, false, token, Duration::from_secs(3))
     }
 }
+/// The active FLAC epoch for the Sendspin source: `None` before the stream starts, while the
+/// encoder is unhealthy, and while it produces MP3.
+pub(crate) fn flac_lease() -> Option<crate::stream_runtime::Lease> {
+    RUNTIME.get()?.lease_flac()
+}
 pub(crate) fn capacity() -> Arc<Capacity> {
     LISTENERS
         .get_or_init(|| Arc::new(Capacity::default()))

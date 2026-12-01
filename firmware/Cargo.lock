@@ -643,6 +643,7 @@ dependencies = [
  "esp-idf-sys",
  "esp-shazam-core",
  "esp-shazam-mp3",
+ "esp-shazam-sendspin",
  "log",
  "serde",
  "serde_json",
@@ -655,6 +656,14 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "esp-idf-sys",
+]
+
+[[package]]
+name = "esp-shazam-sendspin"
+version = "0.1.0"
+dependencies = [
+ "esp-shazam-core",
+ "httparse",
 ]
 
 [[package]]
