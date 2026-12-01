@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: Proves the Sendspin source client interoperates with aiosendspin, the server library inside Music Assistant.
-# ABOUTME: Builds core/examples/sendspin_host and drives the real server against it on 127.0.0.1 only; no board, no mDNS.
+# ABOUTME: Builds sendspin/examples/sendspin_host and drives the real server against it on 127.0.0.1 only; no board, no mDNS.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -20,6 +20,6 @@ EOF
     ;;
 esac
 
-cargo build -q --manifest-path "$repo/Cargo.toml" -p esp-shazam-core --example sendspin_host
+cargo build -q --manifest-path "$repo/Cargo.toml" -p esp-shazam-sendspin --example sendspin_host
 exec uv run --quiet --project "$repo" --locked --group sendspin-interop \
   python3 "$repo/scripts/sendspin_interop.py" --harness "$repo/target/debug/examples/sendspin_host" "$@"

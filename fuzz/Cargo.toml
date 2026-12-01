@@ -9,6 +9,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 esp-shazam-core = { path = "../core" }
+esp-shazam-sendspin = { path = "../sendspin" }
 # The Sendspin session target's server side, and the host primitives of core's test support file.
 snow = "=0.10.3"
 sha2 = "=0.10.9"

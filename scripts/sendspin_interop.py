@@ -1,4 +1,4 @@
-# ABOUTME: Drives aiosendspin's real Sendspin server (the library inside Music Assistant) against core/examples/sendspin_host on 127.0.0.1.
+# ABOUTME: Drives aiosendspin's real Sendspin server (the library inside Music Assistant) against sendspin/examples/sendspin_host on 127.0.0.1.
 # ABOUTME: Checks unpaired access, Pairing PSK pairing, reconnect, unpair and Origin refusal; any client noncompliance the server flags fails a check.
 """Usage: scripts/sendspin-interop [--verbose]   (the wrapper builds the harness and supplies --harness)
 

@@ -1,7 +1,7 @@
 // ABOUTME: The header of a Sendspin source audio chunk: message type 12, then the capture time on the server's clock.
 // ABOUTME: One chunk carries one of the stream's FLAC frames, whose length the format's limits are checked against here.
 
-use crate::flac;
+use esp_shazam_core::flac;
 
 /// roles/source/v1.md, "Source Audio Chunks (Binary)": "Byte 0: message type `12` (uint8)".
 pub const SOURCE_AUDIO_CHUNK: u8 = 12;

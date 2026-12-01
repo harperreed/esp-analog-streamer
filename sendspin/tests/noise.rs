@@ -1,12 +1,12 @@
 // ABOUTME: Pins the Noise KKpsk2 responder (25519, AES-GCM, SHA-256) against the snow crate and the Sendspin spec's constants.
 // ABOUTME: snow plays the server (initiator) and, with a fixed ephemeral key, a second responder whose bytes must match ours.
 
-#[path = "support/sendspin_host.rs"]
+#[path = "support/host.rs"]
 mod host;
 
-use esp_shazam_core::sendspin::crypto::{self, Crypto};
-use esp_shazam_core::sendspin::noise::{NoiseError, Responder, Transport, MAX_MESSAGE_LEN};
-use esp_shazam_core::sendspin::pairing;
+use esp_shazam_sendspin::crypto::{self, Crypto};
+use esp_shazam_sendspin::noise::{NoiseError, Responder, Transport, MAX_MESSAGE_LEN};
+use esp_shazam_sendspin::pairing;
 use host::HostCrypto;
 use proptest::prelude::*;
 
@@ -265,7 +265,7 @@ fn the_sentinel_psk_and_its_id_are_the_specs_published_constants() {
         "185b15f6d2da4909bd1dc156a4ab206103abef0153bcd52d926170b95cf7ce8a"
     );
     assert_eq!(
-        esp_shazam_core::sendspin::base64url(&id),
+        esp_shazam_sendspin::base64url(&id),
         "GFsV9tLaSQm9HcFWpKsgYQOr7wFTvNUtkmFwuVz3zoo"
     );
 }
@@ -305,6 +305,11 @@ impl Crypto for Faulty<'_> {
     fn sha256(&self, parts: &[&[u8]]) -> [u8; 32] {
         let mut hash = self.0.sha256(parts);
         hash[0] ^= u8::from(self.1 == 0);
+        hash
+    }
+    fn sha1(&self, message: &[u8]) -> [u8; 20] {
+        let mut hash = self.0.sha1(message);
+        hash[0] ^= u8::from(self.1 == 6);
         hash
     }
     fn x25519(
@@ -363,7 +368,7 @@ impl Crypto for Faulty<'_> {
 #[test]
 fn the_self_test_notices_a_fault_in_each_primitive() {
     let c = HostCrypto::new();
-    for fault in 0..6 {
+    for fault in 0..7 {
         assert!(
             crypto::self_test(&Faulty(&c, fault)).is_err(),
             "fault {fault}"

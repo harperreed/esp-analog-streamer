@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 [[ -z $(git status --porcelain --untracked-files=no) ]] || { echo 'tracked source must be clean; commit before acceptance' >&2; exit 2; }
 revision=$(git rev-parse HEAD)
-for required in fuzz/supervise fuzz/Cargo.toml fuzz/Cargo.lock fuzz/mise.toml fuzz/src/lib.rs fuzz/src/sendspin.rs fuzz/fuzz_targets/flac_frames.rs fuzz/fuzz_targets/http_head.rs fuzz/fuzz_targets/improv_serial.rs fuzz/fuzz_targets/sendspin_json.rs fuzz/fuzz_targets/sendspin_session.rs fuzz/fuzz_targets/sendspin_ws.rs fuzz/fuzz_targets/stream_ops.rs scripts/fuzz-host core/Cargo.toml core/tests/support/sendspin_host.rs; do
+for required in fuzz/supervise fuzz/Cargo.toml fuzz/Cargo.lock fuzz/mise.toml fuzz/src/lib.rs fuzz/src/sendspin.rs fuzz/fuzz_targets/flac_frames.rs fuzz/fuzz_targets/http_head.rs fuzz/fuzz_targets/improv_serial.rs fuzz/fuzz_targets/sendspin_json.rs fuzz/fuzz_targets/sendspin_session.rs fuzz/fuzz_targets/sendspin_ws.rs fuzz/fuzz_targets/stream_ops.rs scripts/fuzz-host core/Cargo.toml sendspin/tests/support/host.rs; do
   git cat-file -e "$revision:$required" 2>/dev/null || { echo "required committed file missing: $required" >&2; exit 2; }
 done
 for variable in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTC CARGO_BUILD_TARGET; do

@@ -7,7 +7,7 @@
 //! implement additionally other methods").
 
 use super::crypto::{ct_eq, wipe, Crypto, CryptoError, Secret};
-use crate::hex_text;
+use esp_shazam_core::hex_text;
 
 /// connection.md: "Sentinel PSK = SHA-256("sendspin-sentinel-psk-v1")".
 pub const SENTINEL_LABEL: &[u8] = b"sendspin-sentinel-psk-v1";

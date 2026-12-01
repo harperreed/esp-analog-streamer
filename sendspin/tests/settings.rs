@@ -1,8 +1,8 @@
 // ABOUTME: Pins the Sendspin settings API: the request `POST /api/sendspin` accepts and the status `GET /api/sendspin` returns.
 // ABOUTME: The status never carries a key, a PSK or the pairing token.
 
-use esp_shazam_core::sendspin::session::{Phase, Status};
-use esp_shazam_core::sendspin::settings::{
+use esp_shazam_sendspin::session::{Phase, Status};
+use esp_shazam_sendspin::settings::{
     parse_request, state, status_json, Change, State, View, MAX_BODY_BYTES,
 };
 use serde_json::{json, Value};

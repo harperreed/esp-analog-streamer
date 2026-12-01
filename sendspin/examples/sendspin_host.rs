@@ -5,25 +5,25 @@
 //! harness uses the host primitives and encodes a test tone, so the server library's own FLAC
 //! decoder sees real frames. It binds to 127.0.0.1 only.
 //!
-//! Usage: `cargo run -p esp-shazam-core --example sendspin_host -- [--unpaired on|off]`
+//! Usage: `cargo run -p esp-shazam-sendspin --example sendspin_host -- [--unpaired on|off]`
 //!
 //! Output, one JSON object per line: `listening` (port, client_id, pairing token), `status`
 //! (whenever the session's status changes), `chunk`, `remember`, `forget`, `closed`.
 
-#[path = "../tests/support/sendspin_host.rs"]
+#[path = "../tests/support/host.rs"]
 mod host;
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
-use esp_shazam_core::sendspin::crypto::Crypto;
-use esp_shazam_core::sendspin::messages::{Goodbye, HelloInfo};
-use esp_shazam_core::sendspin::pairing::Store;
-use esp_shazam_core::sendspin::session::{Action, Event, Session, Status};
-use esp_shazam_core::sendspin::ws::{self, frame_header, Incoming, Opcode, Receiver};
-use esp_shazam_core::sendspin::{base64url, chunk, MAX_INBOUND_MESSAGE_BYTES, PATH};
 use esp_shazam_core::{flac, signal};
+use esp_shazam_sendspin::crypto::Crypto;
+use esp_shazam_sendspin::messages::{Goodbye, HelloInfo};
+use esp_shazam_sendspin::pairing::Store;
+use esp_shazam_sendspin::session::{Action, Event, Session, Status};
+use esp_shazam_sendspin::ws::{self, frame_header, Incoming, Opcode, Receiver};
+use esp_shazam_sendspin::{base64url, chunk, MAX_INBOUND_MESSAGE_BYTES, PATH};
 use host::HostCrypto;
 use serde_json::json;
 
@@ -120,7 +120,7 @@ fn serve(
             n => filled += n,
         }
     };
-    match ws::upgrade(&buffer[..head_end], PATH) {
+    match ws::upgrade(c, &buffer[..head_end], PATH) {
         Ok(response) => socket.write_all(response.as_bytes())?,
         Err(error) => {
             socket.write_all(ws::refusal(error.status()).as_bytes())?;

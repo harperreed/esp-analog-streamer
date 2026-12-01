@@ -17,7 +17,7 @@ use super::messages::{
 use super::noise::{Responder, Transport, TAG_LEN};
 use super::pairing::{self, PskCategory, Resolved, Store};
 use super::time_filter::Clock;
-use crate::flac;
+use esp_shazam_core::flac;
 
 /// connection.md, "Failure Handling": "Implementations SHOULD apply a timeout (e.g., 30 seconds)
 /// for each side to receive the next expected message during the prologue and Noise-handshake

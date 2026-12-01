@@ -7,7 +7,7 @@ use std::io::Read;
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce, Tag};
-use esp_shazam_core::sendspin::crypto::{Crypto, CryptoError};
+use esp_shazam_sendspin::crypto::{Crypto, CryptoError};
 use sha2::{Digest, Sha256};
 use x25519_dalek::{PublicKey, StaticSecret};
 
@@ -36,6 +36,10 @@ impl Crypto for HostCrypto {
             hash.update(part);
         }
         hash.finalize().into()
+    }
+
+    fn sha1(&self, message: &[u8]) -> [u8; 20] {
+        sha1(message)
     }
 
     fn x25519(&self, private: &[u8; 32], public: &[u8; 32]) -> Result<[u8; 32], CryptoError> {
@@ -88,5 +92,62 @@ impl Crypto for HostCrypto {
         std::fs::File::open("/dev/urandom")
             .and_then(|mut file| file.read_exact(out))
             .map_err(|_| CryptoError)
+    }
+}
+
+/// SHA-1 (FIPS 180-4) in plain Rust: the host's side of `Crypto::sha1`, checked against
+/// published vectors in tests/ws.rs. The firmware uses mbedTLS's.
+#[allow(dead_code)] // called directly only by the test that checks it
+pub fn sha1(message: &[u8]) -> [u8; 20] {
+    let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    let mut block = [0u8; 64];
+    let mut chunks = message.chunks_exact(64);
+    for chunk in &mut chunks {
+        block.copy_from_slice(chunk);
+        sha1_block(&mut state, &block);
+    }
+    let rest = chunks.remainder();
+    block = [0; 64];
+    block[..rest.len()].copy_from_slice(rest);
+    block[rest.len()] = 0x80;
+    if rest.len() >= 56 {
+        sha1_block(&mut state, &block);
+        block = [0; 64];
+    }
+    block[56..].copy_from_slice(&(message.len() as u64 * 8).to_be_bytes());
+    sha1_block(&mut state, &block);
+    let mut digest = [0u8; 20];
+    for (out, word) in digest.chunks_exact_mut(4).zip(state) {
+        out.copy_from_slice(&word.to_be_bytes());
+    }
+    digest
+}
+
+fn sha1_block(state: &mut [u32; 5], block: &[u8; 64]) {
+    let mut w = [0u32; 80];
+    for (word, bytes) in w.iter_mut().zip(block.chunks_exact(4)) {
+        *word = u32::from_be_bytes(bytes.try_into().expect("four bytes"));
+    }
+    for t in 16..80 {
+        w[t] = (w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]).rotate_left(1);
+    }
+    let [mut a, mut b, mut c, mut d, mut e] = *state;
+    for (t, word) in w.iter().enumerate() {
+        let (f, k) = match t / 20 {
+            0 => ((b & c) | (!b & d), 0x5a827999),
+            1 => (b ^ c ^ d, 0x6ed9eba1),
+            2 => ((b & c) | (b & d) | (c & d), 0x8f1bbcdc),
+            _ => (b ^ c ^ d, 0xca62c1d6),
+        };
+        let next = a
+            .rotate_left(5)
+            .wrapping_add(f)
+            .wrapping_add(e)
+            .wrapping_add(k)
+            .wrapping_add(*word);
+        (e, d, c, b, a) = (d, c, b.rotate_left(30), a, next);
+    }
+    for (value, add) in state.iter_mut().zip([a, b, c, d, e]) {
+        *value = value.wrapping_add(add);
     }
 }

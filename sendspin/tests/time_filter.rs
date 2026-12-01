@@ -1,7 +1,7 @@
 // ABOUTME: Pins the Sendspin time filter to the C++ reference's outputs and the burst schedule to messaging.md's rules.
-// ABOUTME: The golden file comes from fixtures/sendspin/time_filter_reference.cpp; this test regenerates the same inputs.
+// ABOUTME: The golden file comes from fixtures/time_filter/time_filter_reference.cpp; this test regenerates the same inputs.
 
-use esp_shazam_core::sendspin::time_filter::{
+use esp_shazam_sendspin::time_filter::{
     measure, Clock, TimeFilter, BURST_MESSAGES, MAX_BURST_INTERVAL_US, REPLY_TIMEOUT_US,
 };
 use proptest::prelude::*;
@@ -19,7 +19,7 @@ impl Lcg {
 
 #[test]
 fn every_update_and_conversion_matches_the_reference_implementation() {
-    let golden = include_str!("fixtures/sendspin/time_filter_reference.txt");
+    let golden = include_str!("fixtures/time_filter/time_filter_reference.txt");
     let mut lines = golden.lines().skip(1);
     let mut random = Lcg(0x5eed5eed5eed5eed);
     let mut filter = TimeFilter::new();

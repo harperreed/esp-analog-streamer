@@ -1,4 +1,4 @@
-// ABOUTME: Prints golden vectors from the Sendspin reference time filter for core/tests/sendspin_time_filter.rs.
+// ABOUTME: Prints golden vectors from the Sendspin reference time filter for sendspin/tests/time_filter.rs.
 // ABOUTME: Build against https://github.com/Sendspin/time-filter (cpp/, commit 531e270); see time_filter_reference.txt's first line.
 
 // Each line: measurement max_error time_added, then after the update: get_error,

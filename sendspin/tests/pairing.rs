@@ -1,11 +1,11 @@
 // ABOUTME: Pins Sendspin's pairing token, PSK selection, the five stored records and the device's stored record text.
 // ABOUTME: The token vector is pairing.md's own; the selection rules are connection.md's "Pre-Shared Key" and "Sentinel Fallback".
 
-#[path = "support/sendspin_host.rs"]
+#[path = "support/host.rs"]
 mod host;
 
-use esp_shazam_core::sendspin::crypto::Secret;
-use esp_shazam_core::sendspin::pairing::{
+use esp_shazam_sendspin::crypto::Secret;
+use esp_shazam_sendspin::pairing::{
     self, pairing_token, PskCategory, Resolved, Store, MAX_RECORDS, MAX_TEXT_BYTES,
 };
 use host::HostCrypto;

@@ -1,15 +1,15 @@
 // ABOUTME: Contracts for the Sendspin fuzz targets: WebSocket framing, server JSON, the stored record and the session.
 // ABOUTME: An independent whole-stream frame reading and a real Noise server (snow) judge the production code.
 
-#[path = "../../core/tests/support/sendspin_host.rs"]
+#[path = "../../sendspin/tests/support/host.rs"]
 mod host;
 
-use esp_shazam_core::sendspin::crypto::{Crypto, Secret};
-use esp_shazam_core::sendspin::messages::{self, Goodbye, HelloInfo, MessageError, MAX_DEPTH};
-use esp_shazam_core::sendspin::pairing::{self, Store};
-use esp_shazam_core::sendspin::session::{Action, Event, Phase, Session};
-use esp_shazam_core::sendspin::ws::{self, Incoming, WsError};
-use esp_shazam_core::sendspin::{base64url, PATH};
+use esp_shazam_sendspin::crypto::{Crypto, Secret};
+use esp_shazam_sendspin::messages::{self, Goodbye, HelloInfo, MessageError, MAX_DEPTH};
+use esp_shazam_sendspin::pairing::{self, Store};
+use esp_shazam_sendspin::session::{Action, Event, Phase, Session};
+use esp_shazam_sendspin::ws::{self, Incoming, WsError};
+use esp_shazam_sendspin::{base64url, PATH};
 use host::HostCrypto;
 
 /// What a client's byte stream must decode to, with payloads unmasked and fragments joined.
@@ -140,7 +140,7 @@ pub fn ws_events(stream: &[u8], capacity: usize) -> Vec<WsEvent> {
 }
 
 fn assert_upgrade_contract(head: &[u8]) {
-    match ws::upgrade(head, PATH) {
+    match ws::upgrade(&HostCrypto::new(), head, PATH) {
         Ok(response) => {
             assert!(response.starts_with("HTTP/1.1 101 ") && response.ends_with("\r\n\r\n"))
         }

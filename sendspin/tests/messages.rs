@@ -1,12 +1,12 @@
 // ABOUTME: Pins the Sendspin JSON messages this client sends and reads, and the binary source audio chunk header.
 // ABOUTME: Field names and values are quoted from messaging.md, pairing.md and roles/source/v1.md; unknown fields and types are ignored.
 
-use esp_shazam_core::sendspin::chunk;
-use esp_shazam_core::sendspin::messages::{
+use esp_shazam_sendspin::chunk;
+use esp_shazam_sendspin::messages::{
     self, parse, parse_handshake_payload, within_depth, Activate, Goodbye, HelloInfo, MessageError,
     PairAbort, Server, SourceCommand,
 };
-use esp_shazam_core::sendspin::pairing::PskCategory;
+use esp_shazam_sendspin::pairing::PskCategory;
 use proptest::prelude::*;
 use serde_json::{json, Value};
 
@@ -359,6 +359,7 @@ fn a_recognized_message_with_a_bad_field_is_invalid() {
         ("noise/handshake", json!({"data": 5})),
         ("server/hello", json!({})),
         ("server/hello", json!({"name": "n".repeat(65)})),
+        ("server/hello", json!({"name": "é".repeat(33)})),
         (
             "server/hello",
             json!({"name": "ok", "source@v1_support": {"supported_codecs": "flac"}}),
@@ -501,4 +502,37 @@ proptest! {
         let text = format!("{{\"type\":\"{kind}\",\"payload\":{payload}}}");
         let _ = parse(text.as_bytes());
     }
+}
+
+#[test]
+fn escapes_in_strings_are_counted_and_half_a_surrogate_pair_is_not_a_name() {
+    // 64 bytes once decoded: 30 two-byte letters and one four-byte emoji, all written as escapes.
+    let name = format!("{}{}", "\\u00e9".repeat(30), "\\ud83d\\ude00");
+    let hello =
+        |name: &str| format!("{{\"type\":\"server/hello\",\"payload\":{{\"name\":\"{name}\"}}}}");
+    assert_eq!(
+        parse(hello(&name).as_bytes()),
+        Ok(Server::Hello { flac: false })
+    );
+    assert_eq!(
+        parse(hello(&format!("{name}a")).as_bytes()),
+        Err(MessageError::Invalid)
+    );
+    assert_eq!(
+        parse(hello("\\ud83d").as_bytes()),
+        Err(MessageError::Invalid)
+    );
+    assert_eq!(
+        parse(hello("\\ude00").as_bytes()),
+        Err(MessageError::Invalid)
+    );
+    // In a member this client does not read, the same escape is only skipped.
+    assert_eq!(
+        parse(br#"{"type":"server/unpair","payload":{"later":"\ud83d"}}"#),
+        Ok(Server::Unpair)
+    );
+    assert_eq!(
+        parse(br#"{"type":"\ud83d","payload":{}}"#),
+        Err(MessageError::Malformed)
+    );
 }

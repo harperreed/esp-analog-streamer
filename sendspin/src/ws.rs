@@ -3,11 +3,12 @@
 
 use std::ops::Range;
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
+use super::base64_standard;
+use super::crypto::Crypto;
 
 /// RFC 6455 section 1.3: the value appended to the key before hashing.
 const ACCEPT_GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const KEY_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// A request head has at most this many header lines; aiohttp sends about eight.
 const MAX_HEADERS: usize = 24;
 
@@ -62,7 +63,8 @@ fn has_token(value: &[u8], token: &str) -> bool {
 }
 
 /// Judges a complete request head for the endpoint at `path` and returns the 101 response.
-pub fn upgrade(head: &[u8], path: &str) -> Result<String, UpgradeError> {
+/// SHA-1 is in it only because RFC 6455 proves with it that the server read the key.
+pub fn upgrade(c: &impl Crypto, head: &[u8], path: &str) -> Result<String, UpgradeError> {
     let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
     let mut request = httparse::Request::new(&mut headers);
     match request.parse(head) {
@@ -90,9 +92,14 @@ pub fn upgrade(head: &[u8], path: &str) -> Result<String, UpgradeError> {
         && header("Connection").is_some_and(|value| has_token(value, "upgrade"))
         && header("Sec-WebSocket-Version").is_some_and(|value| value.trim_ascii() == b"13");
     let key = header("Sec-WebSocket-Key").map(<[u8]>::trim_ascii);
-    // RFC 6455 section 4.1: the key is the base64 of 16 bytes, which is 24 characters.
-    let mut nonce = [0u8; 18];
-    let key = key.filter(|key| key.len() == 24 && STANDARD.decode_slice(key, &mut nonce) == Ok(16));
+    // RFC 6455 section 4.1: the key is the base64 of 16 bytes: 22 characters, the last with
+    // its low four bits clear, then "==".
+    let key = key.filter(|key| {
+        key.len() == 24
+            && key.ends_with(b"==")
+            && key[..22].iter().all(|byte| KEY_ALPHABET.contains(byte))
+            && b"AQgw".contains(&key[21])
+    });
     let (true, Some(key)) = (websocket, key) else {
         return Err(UpgradeError::NotWebSocket);
     };
@@ -101,64 +108,8 @@ pub fn upgrade(head: &[u8], path: &str) -> Result<String, UpgradeError> {
     input[24..].copy_from_slice(ACCEPT_GUID);
     Ok(format!(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
-        STANDARD.encode(sha1(&input))
+        base64_standard(&c.sha1(&input))
     ))
-}
-
-/// SHA-1 (FIPS 180-4), which RFC 6455 uses only to prove the server read the key. Not a
-/// security primitive here, so it is plain Rust and not part of the `Crypto` trait.
-pub fn sha1(message: &[u8]) -> [u8; 20] {
-    let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-    let mut block = [0u8; 64];
-    let mut chunks = message.chunks_exact(64);
-    for chunk in &mut chunks {
-        block.copy_from_slice(chunk);
-        sha1_block(&mut state, &block);
-    }
-    let rest = chunks.remainder();
-    block = [0; 64];
-    block[..rest.len()].copy_from_slice(rest);
-    block[rest.len()] = 0x80;
-    if rest.len() >= 56 {
-        sha1_block(&mut state, &block);
-        block = [0; 64];
-    }
-    block[56..].copy_from_slice(&(message.len() as u64 * 8).to_be_bytes());
-    sha1_block(&mut state, &block);
-    let mut digest = [0u8; 20];
-    for (out, word) in digest.chunks_exact_mut(4).zip(state) {
-        out.copy_from_slice(&word.to_be_bytes());
-    }
-    digest
-}
-
-fn sha1_block(state: &mut [u32; 5], block: &[u8; 64]) {
-    let mut w = [0u32; 80];
-    for (word, bytes) in w.iter_mut().zip(block.chunks_exact(4)) {
-        *word = u32::from_be_bytes(bytes.try_into().expect("four bytes"));
-    }
-    for t in 16..80 {
-        w[t] = (w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]).rotate_left(1);
-    }
-    let [mut a, mut b, mut c, mut d, mut e] = *state;
-    for (t, word) in w.iter().enumerate() {
-        let (f, k) = match t / 20 {
-            0 => ((b & c) | (!b & d), 0x5a827999),
-            1 => (b ^ c ^ d, 0x6ed9eba1),
-            2 => ((b & c) | (b & d) | (c & d), 0x8f1bbcdc),
-            _ => (b ^ c ^ d, 0xca62c1d6),
-        };
-        let next = a
-            .rotate_left(5)
-            .wrapping_add(f)
-            .wrapping_add(e)
-            .wrapping_add(k)
-            .wrapping_add(*word);
-        (e, d, c, b, a) = (d, c, b.rotate_left(30), a, next);
-    }
-    for (value, add) in state.iter_mut().zip([a, b, c, d, e]) {
-        *value = value.wrapping_add(add);
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

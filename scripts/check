@@ -18,7 +18,7 @@ check_snapshot() {
   git diff HEAD --binary > "$LOG_DIR/$boundary.diff" || { check_error 'cannot read tracked diff'; return 1; }
   # Known optional inputs are present even when absent; discovery catches additions.
   if ! { printf '%s\n' scripts/check mise.toml Cargo.toml Cargo.lock firmware/Cargo.toml firmware/Cargo.lock fuzz/Cargo.toml fuzz/Cargo.lock pyproject.toml uv.lock .cargo/config .cargo/config.toml firmware/.cargo/config firmware/.cargo/config.toml fuzz/.cargo/config fuzz/.cargo/config.toml || return 1;
-    for directory in core mp3 tools firmware fuzz .cargo; do
+    for directory in core mp3 sendspin tools firmware fuzz .cargo; do
       if [[ -d "$directory" ]]; then
         # target and .embuild (the ESP-IDF bootstrap, gitignored) are generated; their manifests are not our config.
         find "$directory" -type d \( -name target -o -name .embuild \) -prune -o -type f \( -name Cargo.toml -o -name Cargo.lock -o -name mise.toml -o -path '*/.cargo/config' -o -path '*/.cargo/config.toml' \) -print || return 1

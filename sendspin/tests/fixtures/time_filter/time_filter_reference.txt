@@ -1,4 +1,4 @@
-# From core/tests/fixtures/sendspin/time_filter_reference.cpp and Sendspin/time-filter 531e270: g++ -std=c++17 -O0 -Icpp time_filter_reference.cpp cpp/sendspin_time_filter.cpp
+# From sendspin/tests/fixtures/time_filter/time_filter_reference.cpp and Sendspin/time-filter 531e270: g++ -std=c++17 -O0 -Icpp time_filter_reference.cpp cpp/sendspin_time_filter.cpp
 2545 6477025 14417282 2066712
 2065 4262160 17801049 5456999
 762 580182 18582673 6238216

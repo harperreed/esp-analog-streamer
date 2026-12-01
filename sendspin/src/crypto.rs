@@ -12,6 +12,9 @@ pub struct CryptoError;
 pub trait Crypto {
     /// SHA-256 of the parts, concatenated.
     fn sha256(&self, parts: &[&[u8]]) -> [u8; 32];
+    /// SHA-1, for the WebSocket handshake's accept value alone (RFC 6455 section 4.2.2). The
+    /// firmware already links it for Wi-Fi; nothing secret depends on it.
+    fn sha1(&self, message: &[u8]) -> [u8; 20];
     /// The X25519 shared secret (RFC 7748). An all-zero result, which a low-order public key
     /// produces, is an error.
     fn x25519(&self, private: &[u8; 32], public: &[u8; 32]) -> Result<[u8; 32], CryptoError>;
@@ -110,60 +113,84 @@ pub fn hmac_sha256(c: &impl Crypto, key: &[u8], a: &[u8], b: &[u8]) -> [u8; 32] 
     mac
 }
 
-fn hex32(text: &str) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&crate::hex_text::decode(text).expect("a hexadecimal constant"));
+/// A published vector written as hexadecimal digits, turned into bytes when the crate is
+/// compiled: the device carries the bytes and no decoder for them.
+const fn hex<const N: usize>(text: &str) -> [u8; N] {
+    const fn digit(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => panic!("a hexadecimal constant"),
+        }
+    }
+    let text = text.as_bytes();
+    assert!(text.len() == 2 * N);
+    let mut out = [0u8; N];
+    let mut index = 0;
+    while index < N {
+        out[index] = digit(text[2 * index]) << 4 | digit(text[2 * index + 1]);
+        index += 1;
+    }
     out
 }
+
+// FIPS 180-2, appendices A.1 and B.1.
+const SHA1_ABC: [u8; 20] = hex("a9993e364706816aba3e25717850c26c9cd0d89d");
+const SHA256_ABC: [u8; 32] =
+    hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+// RFC 7748 section 6.1.
+const X25519_PRIVATE: [u8; 32] =
+    hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+const X25519_PUBLIC: [u8; 32] =
+    hex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
+const X25519_PEER: [u8; 32] =
+    hex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f");
+const X25519_SHARED: [u8; 32] =
+    hex("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
+// McGrew and Viega, "The Galois/Counter Mode of Operation", test case 16: AES-256, 60 bytes of
+// plaintext, 20 of associated data.
+const GCM_KEY: [u8; 32] = hex("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308");
+const GCM_NONCE: [u8; 12] = hex("cafebabefacedbaddecaf888");
+const GCM_AD: [u8; 20] = hex("feedfacedeadbeeffeedfacedeadbeefabaddad2");
+const GCM_PLAIN: [u8; 60] = hex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39");
+const GCM_CIPHER: [u8; 60] = hex("522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662");
+const GCM_TAG: [u8; 16] = hex("76fc6ece0f4e1768cddf8853bb2d551b");
 
 /// Checks an implementation against published answers, so a wrong binding to the platform's
 /// library is found at start-up and not as a handshake that never completes. Names the first
 /// primitive that fails.
 pub fn self_test(c: &impl Crypto) -> Result<(), &'static str> {
-    // FIPS 180-2, appendix B.1, split to exercise the multi-part interface.
-    if c.sha256(&[b"a", b"", b"bc"])
-        != hex32("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    {
+    // Split to exercise the multi-part interface.
+    if c.sha256(&[b"a", b"", b"bc"]) != SHA256_ABC {
         return Err("sha256");
     }
-    // RFC 7748 section 6.1.
-    let alice = hex32("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
-    let alice_public = hex32("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
-    let bob_public = hex32("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f");
-    let shared = hex32("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
-    if c.x25519_public(&alice) != Ok(alice_public) {
+    if c.sha1(b"abc") != SHA1_ABC {
+        return Err("sha1");
+    }
+    if c.x25519_public(&X25519_PRIVATE) != Ok(X25519_PUBLIC) {
         return Err("x25519 public key");
     }
-    if c.x25519(&alice, &bob_public) != Ok(shared) {
+    if c.x25519(&X25519_PRIVATE, &X25519_PEER) != Ok(X25519_SHARED) {
         return Err("x25519");
     }
-    if c.x25519(&alice, &[0; 32]).is_ok() {
+    if c.x25519(&X25519_PRIVATE, &[0; 32]).is_ok() {
         return Err("x25519 low-order point");
     }
-    // McGrew and Viega, "The Galois/Counter Mode of Operation", test case 16: AES-256, 60 bytes
-    // of plaintext, 20 of associated data.
-    let key = hex32("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308");
-    let nonce: [u8; 12] = [
-        0xca, 0xfe, 0xba, 0xbe, 0xfa, 0xce, 0xdb, 0xad, 0xde, 0xca, 0xf8, 0x88,
-    ];
-    let ad = crate::hex_text::decode("feedfacedeadbeeffeedfacedeadbeefabaddad2").expect("constant");
-    let plain = crate::hex_text::decode("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39").expect("constant");
-    let cipher = crate::hex_text::decode("522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662").expect("constant");
-    let tag: [u8; 16] = [
-        0x76, 0xfc, 0x6e, 0xce, 0x0f, 0x4e, 0x17, 0x68, 0xcd, 0xdf, 0x88, 0x53, 0xbb, 0x2d, 0x55,
-        0x1b,
-    ];
-    let mut data = plain.clone();
-    if c.aes256_gcm_seal(&key, &nonce, &ad, &mut data) != Ok(tag) || data != cipher {
+    let mut data = GCM_PLAIN;
+    if c.aes256_gcm_seal(&GCM_KEY, &GCM_NONCE, &GCM_AD, &mut data) != Ok(GCM_TAG)
+        || data != GCM_CIPHER
+    {
         return Err("aes-256-gcm seal");
     }
-    if c.aes256_gcm_open(&key, &nonce, &ad, &mut data, &tag) != Ok(()) || data != plain {
+    if c.aes256_gcm_open(&GCM_KEY, &GCM_NONCE, &GCM_AD, &mut data, &GCM_TAG) != Ok(())
+        || data != GCM_PLAIN
+    {
         return Err("aes-256-gcm open");
     }
-    let mut wrong = tag;
+    let mut wrong = GCM_TAG;
     wrong[15] ^= 1;
-    let mut data = cipher;
-    if c.aes256_gcm_open(&key, &nonce, &ad, &mut data, &wrong)
+    let mut data = GCM_CIPHER;
+    if c.aes256_gcm_open(&GCM_KEY, &GCM_NONCE, &GCM_AD, &mut data, &wrong)
         .is_ok()
     {
         return Err("aes-256-gcm tag check");

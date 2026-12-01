@@ -1,48 +1,50 @@
 // ABOUTME: The Sendspin settings API's formats: the change `POST /api/sendspin` asks for and the status `GET /api/sendspin` reports.
 // ABOUTME: The status is for the Settings and System pages; it carries no key, PSK or pairing token.
 
-use serde::Deserialize;
-use serde_json::json;
-
+use super::json::{write_string, Kind, Malformed, Reader};
 use super::session::{Phase, Status};
 
 /// The longest request body: both switches, with room for spacing.
 pub const MAX_BODY_BYTES: usize = 128;
 
 /// What a request changes. A field left out stays as it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Change {
     pub enabled: Option<bool>,
     pub unpaired_access: Option<bool>,
 }
 
-/// Reads `{"enabled": bool, "unpaired_access": bool}` with at least one of the two.
+/// Reads `{"enabled": bool, "unpaired_access": bool}` with at least one of the two, each at
+/// most once, and no other member.
 pub fn parse_request(body: &[u8]) -> Result<Change, &'static str> {
     const SHAPE: &str = "expected {\"enabled\": bool, \"unpaired_access\": bool}";
-    if body.trim_ascii_start().first() != Some(&b'{') {
+    let text = std::str::from_utf8(body).map_err(|_| SHAPE)?;
+    let mut change = Change {
+        enabled: None,
+        unpaired_access: None,
+    };
+    let mut reader = Reader::new(text, 1);
+    reader
+        .object(&mut |reader, name| {
+            let slot = if name.is("enabled") {
+                &mut change.enabled
+            } else if name.is("unpaired_access") {
+                &mut change.unpaired_access
+            } else {
+                return Err(Malformed);
+            };
+            if slot.is_some() || !matches!(reader.kind()?, Kind::True | Kind::False) {
+                return Err(Malformed);
+            }
+            *slot = Some(reader.boolean()?);
+            Ok(())
+        })
+        .and_then(|()| reader.end())
+        .map_err(|_| SHAPE)?;
+    if change.enabled.is_none() && change.unpaired_access.is_none() {
         return Err(SHAPE);
     }
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Strict {
-        // `Option<Option<bool>>` would accept null; a missing field and a boolean are the only forms.
-        #[serde(default, deserialize_with = "boolean")]
-        enabled: Option<bool>,
-        #[serde(default, deserialize_with = "boolean")]
-        unpaired_access: Option<bool>,
-    }
-    fn boolean<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
-        bool::deserialize(d).map(Some)
-    }
-    let strict: Strict = serde_json::from_slice(body).map_err(|_| SHAPE)?;
-    if strict.enabled.is_none() && strict.unpaired_access.is_none() {
-        return Err(SHAPE);
-    }
-    Ok(Change {
-        enabled: strict.enabled,
-        unpaired_access: strict.unpaired_access,
-    })
+    Ok(change)
 }
 
 /// What the pages show for the feature as a whole.
@@ -105,25 +107,23 @@ pub struct View<'a> {
 
 pub fn status_json(view: &View<'_>) -> String {
     let state = state(view.enabled, view.fault, view.session);
-    let session = view
-        .session
-        .filter(|status| status.phase != Phase::Closed)
-        .map(|status| {
-            json!({
-                "paired": status.paired,
-                "playback": status.playback,
-                "source": status.source_active,
-                "streaming": status.streaming,
-                "synced": status.synced,
-            })
-        });
-    json!({
-        "enabled": view.enabled,
-        "unpaired_access": view.unpaired_access,
-        "state": state.as_str(),
-        "detail": if state == State::Fault { view.fault } else { None },
-        "paired_servers": view.paired_servers,
-        "session": session,
-    })
-    .to_string()
+    let session = match view.session.filter(|status| status.phase != Phase::Closed) {
+        Some(status) => format!(
+            "{{\"paired\":{},\"playback\":{},\"source\":{},\"streaming\":{},\"synced\":{}}}",
+            status.paired, status.playback, status.source_active, status.streaming, status.synced
+        ),
+        None => "null".to_owned(),
+    };
+    let mut detail = String::from("null");
+    if let (State::Fault, Some(fault)) = (state, view.fault) {
+        detail.clear();
+        write_string(&mut detail, fault);
+    }
+    format!(
+        "{{\"enabled\":{},\"unpaired_access\":{},\"state\":\"{}\",\"detail\":{detail},\"paired_servers\":{},\"session\":{session}}}",
+        view.enabled,
+        view.unpaired_access,
+        state.as_str(),
+        view.paired_servers
+    )
 }

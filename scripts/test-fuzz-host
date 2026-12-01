@@ -23,11 +23,11 @@ rg -q 'tracked source must be clean' "$scratch/dirty.log"
 git -C "$scratch" checkout -- scripts/fuzz-host
 if "$scratch/scripts/fuzz-host" > "$scratch/missing.log" 2>&1; then echo 'missing committed source accepted' >&2; exit 1; fi
 rg -q 'required committed file missing' "$scratch/missing.log"
-mkdir -p "$scratch/fuzz/fuzz_targets" "$scratch/fuzz/src" "$scratch/core/tests/support"
-for file in fuzz/supervise fuzz/Cargo.toml fuzz/Cargo.lock fuzz/mise.toml fuzz/src/lib.rs fuzz/src/sendspin.rs fuzz/fuzz_targets/flac_frames.rs fuzz/fuzz_targets/http_head.rs fuzz/fuzz_targets/improv_serial.rs fuzz/fuzz_targets/sendspin_json.rs fuzz/fuzz_targets/sendspin_session.rs fuzz/fuzz_targets/sendspin_ws.rs fuzz/fuzz_targets/stream_ops.rs core/Cargo.toml core/tests/support/sendspin_host.rs; do
+mkdir -p "$scratch/fuzz/fuzz_targets" "$scratch/fuzz/src" "$scratch/core" "$scratch/sendspin/tests/support"
+for file in fuzz/supervise fuzz/Cargo.toml fuzz/Cargo.lock fuzz/mise.toml fuzz/src/lib.rs fuzz/src/sendspin.rs fuzz/fuzz_targets/flac_frames.rs fuzz/fuzz_targets/http_head.rs fuzz/fuzz_targets/improv_serial.rs fuzz/fuzz_targets/sendspin_json.rs fuzz/fuzz_targets/sendspin_session.rs fuzz/fuzz_targets/sendspin_ws.rs fuzz/fuzz_targets/stream_ops.rs core/Cargo.toml sendspin/tests/support/host.rs; do
   touch "$scratch/$file"
 done
-git -C "$scratch" add fuzz core
+git -C "$scratch" add fuzz core sendspin
 git -C "$scratch" -c user.name=Test -c user.email=test@example.invalid commit -qm 'required file fixture'
 if CARGO_BUILD_TARGET=xtensa-esp32-espidf "$scratch/scripts/fuzz-host" > "$scratch/environment.log" 2>&1; then echo 'cross target accepted' >&2; exit 1; fi
 rg -q 'conflicting build environment: CARGO_BUILD_TARGET' "$scratch/environment.log"

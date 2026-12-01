@@ -1,15 +1,15 @@
 // ABOUTME: Drives the Sendspin source session as a server would, with the snow crate as the server's Noise side.
 // ABOUTME: Covers the handshake, activation rules, clock bursts, state, start and stop, pairing, re-handshake, and every way to be closed.
 
-#[path = "support/sendspin_host.rs"]
+#[path = "support/host.rs"]
 mod host;
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
-use esp_shazam_core::sendspin::crypto::{Crypto, Secret};
-use esp_shazam_core::sendspin::messages::{Goodbye, HelloInfo};
-use esp_shazam_core::sendspin::pairing::{self, Store};
-use esp_shazam_core::sendspin::session::{Action, Event, Phase, Session};
+use esp_shazam_sendspin::crypto::{Crypto, Secret};
+use esp_shazam_sendspin::messages::{Goodbye, HelloInfo};
+use esp_shazam_sendspin::pairing::{self, Store};
+use esp_shazam_sendspin::session::{Action, Event, Phase, Session};
 use host::HostCrypto;
 use proptest::prelude::*;
 use serde_json::{json, Value};

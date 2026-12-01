@@ -479,10 +479,19 @@ dependencies = [
  "aes-gcm 0.10.3",
  "claxon",
  "esp-shazam-core",
+ "esp-shazam-sendspin",
  "libfuzzer-sys",
  "sha2 0.10.9",
  "snow",
  "x25519-dalek",
+]
+
+[[package]]
+name = "esp-shazam-sendspin"
+version = "0.1.0"
+dependencies = [
+ "esp-shazam-core",
+ "httparse",
 ]
 
 [[package]]

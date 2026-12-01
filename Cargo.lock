@@ -1090,7 +1090,6 @@ dependencies = [
 name = "esp-shazam-core"
 version = "0.1.0"
 dependencies = [
- "aes-gcm 0.10.3",
  "base64 0.22.1",
  "byteorder",
  "chfft",
@@ -1105,11 +1104,8 @@ dependencies = [
  "quick-xml",
  "serde",
  "serde_json",
- "sha2 0.10.9",
- "snow",
  "socket2",
  "songrec-lib",
- "x25519-dalek",
 ]
 
 [[package]]
@@ -1118,6 +1114,22 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "esp-idf-sys",
+]
+
+[[package]]
+name = "esp-shazam-sendspin"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm 0.10.3",
+ "base64 0.22.1",
+ "esp-shazam-core",
+ "httparse",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "snow",
+ "x25519-dalek",
 ]
 
 [[package]]

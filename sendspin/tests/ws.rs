@@ -1,7 +1,10 @@
 // ABOUTME: Pins the Sendspin WebSocket endpoint's upgrade rules and its RFC 6455 frame decoder, with the RFC's own example bytes.
 // ABOUTME: Builds every client frame with its own helper, and feeds arbitrary bytes in arbitrary pieces to show the decoder stays in bounds.
 
-use esp_shazam_core::sendspin::ws::{
+#[path = "support/host.rs"]
+mod host;
+
+use esp_shazam_sendspin::ws::{
     self, frame_header, Incoming, Opcode, Receiver, UpgradeError, WsError,
 };
 use proptest::prelude::*;
@@ -84,30 +87,30 @@ fn decode(stream: &[u8], piece: usize, capacity: usize) -> (Vec<Seen>, Option<Ws
 #[test]
 fn sha1_matches_the_published_vectors() {
     assert_eq!(
-        hex(&ws::sha1(b"")),
+        hex(&host::sha1(b"")),
         "da39a3ee5e6b4b0d3255bfef95601890afd80709"
     );
     assert_eq!(
-        hex(&ws::sha1(b"abc")),
+        hex(&host::sha1(b"abc")),
         "a9993e364706816aba3e25717850c26c9cd0d89d"
     );
     assert_eq!(
-        hex(&ws::sha1(
+        hex(&host::sha1(
             b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
         )),
         "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
     );
     // One block's worth of padding edge: 55, 56 and 64 bytes.
     assert_eq!(
-        hex(&ws::sha1(&[b'a'; 55])),
+        hex(&host::sha1(&[b'a'; 55])),
         "c1c8bbdc22796e28c0e15163d20899b65621d65a"
     );
     assert_eq!(
-        hex(&ws::sha1(&[b'a'; 56])),
+        hex(&host::sha1(&[b'a'; 56])),
         "c2db330f6083854c99d4b5bfb6e8f29f201be699"
     );
     assert_eq!(
-        hex(&ws::sha1(&[b'a'; 64])),
+        hex(&host::sha1(&[b'a'; 64])),
         "0098ba824b5c16427bd7a1122a5a442a25ec644d"
     );
 }
@@ -116,7 +119,7 @@ fn sha1_matches_the_published_vectors() {
 fn the_upgrade_answers_rfc_6455s_example_key() {
     let end = ws::head_end(REQUEST.as_bytes()).unwrap();
     assert_eq!(end, REQUEST.len());
-    let response = ws::upgrade(REQUEST.as_bytes(), "/sendspin").unwrap();
+    let response = ws::upgrade(&host::HostCrypto::new(), REQUEST.as_bytes(), "/sendspin").unwrap();
     assert_eq!(
         response,
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
@@ -127,7 +130,7 @@ fn the_upgrade_answers_rfc_6455s_example_key() {
 #[test]
 fn the_upgrade_takes_header_names_and_tokens_in_any_case_and_a_query() {
     let request = "GET /sendspin?x=1 HTTP/1.1\r\nhost: a\r\nUPGRADE: WebSocket\r\nconnection: keep-alive, upgrade\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\nsec-websocket-version: 13\r\nUser-Agent: Python/3.13 aiohttp/3.11\r\n\r\n";
-    assert!(ws::upgrade(request.as_bytes(), "/sendspin").is_ok());
+    assert!(ws::upgrade(&host::HostCrypto::new(), request.as_bytes(), "/sendspin").is_ok());
 }
 
 #[test]
@@ -140,7 +143,9 @@ fn the_upgrade_refuses_an_origin_header_and_every_malformed_request() {
             .collect::<Vec<_>>()
             .join("\r\n")
     };
-    let refused = |request: &str| ws::upgrade(request.as_bytes(), "/sendspin").unwrap_err();
+    let refused = |request: &str| {
+        ws::upgrade(&host::HostCrypto::new(), request.as_bytes(), "/sendspin").unwrap_err()
+    };
     // connection.md: "The client MUST reject a WebSocket upgrade request to its Sendspin endpoint that carries an Origin header."
     assert_eq!(
         refused(&with("Origin: http://evil.example")),
@@ -376,6 +381,6 @@ proptest! {
     #[test]
     fn arbitrary_request_heads_never_panic(bytes in prop::collection::vec(any::<u8>(), 0..400)) {
         let _ = ws::head_end(&bytes);
-        let _ = ws::upgrade(&bytes, "/sendspin");
+        let _ = ws::upgrade(&host::HostCrypto::new(), &bytes, "/sendspin");
     }
 }
