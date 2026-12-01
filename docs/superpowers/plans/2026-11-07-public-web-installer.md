@@ -14,6 +14,10 @@
 
 ## Now
 
+- **Overnight state, 2026-12-01.** `integration/2026-12-01` (064ebe2 plus this note) merges three finished branches on top of main: `feat/release-packaging` (Task 5, A1S), `feat/recognition-ram` and `feat/sendspin-source` (plan: `2026-11-30-sendspin-source.md`). `scripts/check` passed 28 of 28 on 064ebe2. Image: 1,761,840 bytes with recognition off, 1,990,192 with it on (98 % of the slot). Nothing here is merged to main.
+- **Boards.** The office board runs the integration build with recognition on and Sendspin off (ELF 4a8aea35), idle. The second board runs main's build (ELF d7bae230) and was not touched overnight.
+- **Waiting for Doctor Biz.** (1) Music into a board to prove a recognition lookup with a listener: the fix is estimated, not measured. (2) His say-so to put the integration build on the second board and try Sendspin against Music Assistant 2.10.14. (3) The release decisions listed in `docs/web-installer-release.md` (Shine licence and relinking, source bundle contents, build-machine paths, dependency sources, hosting, version numbers). (4) Whether to accept that any host on the LAN can hold the single Sendspin session slot for the home test.
+
 - **Approval.** On 2026-11-30 Doctor Biz chose "runtime provisioning and browser installer" as the next item and said "yep. let's do that". Scope: start this plan.
 - **Order.** Tasks 1 to 3 give runtime provisioning on the A1S and come first. Task 4 (the S3 port) is a separate P1 item on Doctor Biz's list; Tasks 5 to 7 follow.
 - **Worktree.** Work happens in `.worktrees/provisioning` on `feat/runtime-provisioning`. This replaces the "Use this branch" constraint below.
