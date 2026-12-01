@@ -1,0 +1,157 @@
+{
+  "about": "Improv Serial v1 frames, without the line ending. core/tests/improv_fixtures.rs and scripts/test_improv_serial.py both check their codecs against these bytes.",
+  "commands": [
+    {
+      "name": "wifi_settings",
+      "command": "wifi_settings",
+      "ssid": "MyWirelessAP",
+      "password": "mysecurepassword",
+      "hex": "494d50524f56010320011e0c4d79576972656c6573734150106d7973656375726570617373776f7264c1"
+    },
+    {
+      "name": "wifi_settings_open_network",
+      "command": "wifi_settings",
+      "ssid": "open",
+      "password": "",
+      "hex": "494d50524f560103080106046f70656e00a6"
+    },
+    {
+      "name": "wifi_settings_with_line_ending_bytes",
+      "command": "wifi_settings",
+      "ssid": "caf\u00e9 \n",
+      "password": "tab\tcr\rlf\n",
+      "hex": "494d50524f56010315011307636166c3a9200a0a7461620963720d6c660ad9"
+    },
+    {
+      "name": "request_current_state",
+      "command": "current_state",
+      "hex": "494d50524f560103020200e5"
+    },
+    {
+      "name": "request_device_info",
+      "command": "device_info",
+      "hex": "494d50524f560103020300e6"
+    },
+    {
+      "name": "request_scan",
+      "command": "scan",
+      "hex": "494d50524f560103020400e7"
+    }
+  ],
+  "responses": [
+    {
+      "name": "state_ready",
+      "type": "current_state",
+      "value": 2,
+      "hex": "494d50524f5601010102e2"
+    },
+    {
+      "name": "state_provisioning",
+      "type": "current_state",
+      "value": 3,
+      "hex": "494d50524f5601010103e3"
+    },
+    {
+      "name": "state_provisioned",
+      "type": "current_state",
+      "value": 4,
+      "hex": "494d50524f5601010104e4"
+    },
+    {
+      "name": "error_none",
+      "type": "error_state",
+      "value": 0,
+      "hex": "494d50524f5601020100e1"
+    },
+    {
+      "name": "error_invalid_rpc",
+      "type": "error_state",
+      "value": 1,
+      "hex": "494d50524f5601020101e2"
+    },
+    {
+      "name": "error_unknown_rpc",
+      "type": "error_state",
+      "value": 2,
+      "hex": "494d50524f5601020102e3"
+    },
+    {
+      "name": "error_unable_to_connect",
+      "type": "error_state",
+      "value": 3,
+      "hex": "494d50524f5601020103e4"
+    },
+    {
+      "name": "error_unknown",
+      "type": "error_state",
+      "value": 255,
+      "hex": "494d50524f56010201ffe0"
+    },
+    {
+      "name": "wifi_settings_result_with_address",
+      "type": "rpc_result",
+      "command": "wifi_settings",
+      "strings": [
+        "http://192.168.23.154"
+      ],
+      "hex": "494d50524f56010418011615687474703a2f2f3139322e3136382e32332e31353442"
+    },
+    {
+      "name": "current_state_result_with_address",
+      "type": "rpc_result",
+      "command": "current_state",
+      "strings": [
+        "http://192.168.23.154"
+      ],
+      "hex": "494d50524f56010418021615687474703a2f2f3139322e3136382e32332e31353443"
+    },
+    {
+      "name": "current_state_result_offline",
+      "type": "rpc_result",
+      "command": "current_state",
+      "strings": [],
+      "hex": "494d50524f560104020200e6"
+    },
+    {
+      "name": "device_info_result",
+      "type": "rpc_result",
+      "command": "device_info",
+      "strings": [
+        "esp-shazam",
+        "0.1.0",
+        "ESP32",
+        "esp-shazam-a1b2c3d4e5f6"
+      ],
+      "hex": "494d50524f56010431032f0a6573702d7368617a616d05302e312e30054553503332176573702d7368617a616d2d61316232633364346535663653"
+    },
+    {
+      "name": "scan_result_network",
+      "type": "rpc_result",
+      "command": "scan",
+      "strings": [
+        "Caf\u00e9 Wi-Fi",
+        "-61",
+        "YES"
+      ],
+      "hex": "494d50524f5601041604140b436166c3a92057692d4669032d363103594553d8"
+    },
+    {
+      "name": "scan_result_ten_byte_list",
+      "type": "rpc_result",
+      "command": "scan",
+      "strings": [
+        "net",
+        "-9",
+        "NO"
+      ],
+      "hex": "494d50524f5601040c040a036e6574022d39024e4f4d"
+    },
+    {
+      "name": "scan_result_end_of_list",
+      "type": "rpc_result",
+      "command": "scan",
+      "strings": [],
+      "hex": "494d50524f560104020400e8"
+    }
+  ]
+}

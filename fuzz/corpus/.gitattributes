@@ -2,4 +2,5 @@
 # ABOUTME: HTTP line endings and trailing bytes are test data, not source whitespace.
 flac_frames/* binary
 http_head/* binary
+improv_serial/* binary
 stream_ops/* binary

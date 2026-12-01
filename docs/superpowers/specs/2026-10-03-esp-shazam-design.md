@@ -169,7 +169,7 @@ Its own cargo project on the Xtensa toolchain. It path-depends on `core`.
   - The decimator and level meter always run from the same captured samples. Only Shazam-on allocates the 12 s mono ring (384,000 bytes) and bounded pending samples (32,162 bytes), saving 416,162 requested bytes when off. Snapshot contention uses `try_lock`, retains samples, drops oldest excess and flushes in order.
   - Capture uses 45 ms of fixed staging and nonblocking locks. Explicit I2S queue-overflow callbacks and software-loss counters mark gaps; timing estimates alone cannot prove lossless capture. A gap resets stream generations, filter and level history, and recognition buffering instead of stitching audio across it.
   - It writes RMS loudness every 250 ms and runs on core 0. An independent supervisor on core 1 requests capture restart after 3 s without captured-frame progress, then calls ESP-IDF restart after another 3 s without recovery. Health polling does not log or inspect heaps; a lower-priority metrics task reports requests asynchronously. ESP-IDF shutdown handlers prevent an unconditional reboot-time guarantee. Quiet samples count as progress. See [audio_in.rs](../../../firmware/src/audio_in.rs), [i2s_capture.rs](../../../firmware/src/i2s_capture.rs) and [capture_health.rs](../../../core/src/capture_health.rs).
-- **`net`**: Wi-Fi station mode with credentials from `cfg.toml`, SNTP, and the mDNS hostname `esp-shazam`. Wi-Fi modem sleep is off (SDD Ruling R27) to avoid beacon-delayed TCP ACKs.
+- **`net`**: Wi-Fi station mode with credentials from the stored record that USB setup writes (`docs/usb-setup.md`; they were build settings until 2026-11-30), SNTP, and the mDNS hostname `esp-shazam-<station MAC>`. Wi-Fi modem sleep is off (SDD Ruling R27) to avoid beacon-delayed TCP ACKs.
 - **`recognizer`**: a thread on core 1 that runs the policy. It starts only when `shazam_enabled` is true. When the policy says ask, it:
   1. copies the last 12 s,
   2. builds the fingerprint,
@@ -351,8 +351,6 @@ poll the JSON. Bringing it back means budgeting that RAM first (ticket g5x6).
 ### Config
 
 - `firmware/cfg.toml` holds the settings and is gitignored. A committed `cfg.toml.example` lists them:
-  - `wifi_ssid`, `wifi_pass`
-  - `hostname`
   - `pga_gain`, the ES8388 PGA register value (0 is 0 dB)
   - `shazam_enabled` (default `true`): `false` starts no recognizer and sends no Shazam traffic (SDD Ruling R21)
   - the policy settings above, except `window_secs`: the audio ring and snapshot are sized for a fixed 12 s

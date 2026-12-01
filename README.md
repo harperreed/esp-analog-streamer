@@ -1,8 +1,9 @@
 # esp-shazam
 
-An always-listening Shazam box. Rust firmware for the Ai-Thinker ESP32-A1S Audio Kit listens to its LINE IN jack, fingerprints the audio on the board (SongRec's algorithm), asks Shazam, and shows the song at `http://esp-shazam.local/` and as JSON at `/api/state`.
+An always-listening Shazam box. Rust firmware for the Ai-Thinker ESP32-A1S Audio Kit listens to its LINE IN jack, fingerprints the audio on the board (SongRec's algorithm), asks Shazam, and shows the song on its web page and as JSON at `/api/state`. Each board is named `esp-shazam-<station MAC>`, for example `http://esp-shazam-a1b2c3d4e5f6.local/`.
 
 - Design: `docs/superpowers/specs/2026-10-03-esp-shazam-design.md`
+- Give a board its Wi-Fi settings over USB: `docs/usb-setup.md`
 - Check everything: `scripts/check`
 - Check host stages (including Linux checks where applicable): `scripts/check --host`
 - Check required firmware stages: `scripts/check --firmware`
@@ -18,6 +19,9 @@ and runs the project checks. Use `--port DEVICE` for another serial device,
 `--dry-run` to preview the steps, or `--flash` to flash production firmware after
 checks pass. USB access needs renewal after unplugging the board. Logs live in
 `target/setup-linux/`; credentials and test media must stay local.
+
+Wi-Fi settings are not build settings. After flashing, send them to the board
+with `scripts/improv-serial provision` (`docs/usb-setup.md`).
 
 For a Linux packet trace during a streaming failure, run
 `scripts/capture-stream-packets BOARD_IPV4 INTERFACE 360` in a terminal
@@ -54,10 +58,10 @@ and autoplay setting persist across restarts.
 
 The board captures LINE IN at 48 kHz, 24-bit stereo and streams it on port 8000. It accepts at most two listeners across WAV and the selected compressed format; a third gets `503`. FLAC is the default build.
 
-- `http://esp-shazam.local:8000/stream.flac`: 48 kHz, 16-bit stereo FLAC. The encoder discards the lowest eight capture bits, then losslessly encodes those 16-bit samples. Compression depends on the input; no music bitrate is guaranteed.
-- `http://esp-shazam.local:8000/stream.wav`: the original 48 kHz, 24-bit stereo PCM, 2.304 Mbit/s before headers, for debugging and for players without FLAC.
+- `http://<board>:8000/stream.flac`: 48 kHz, 16-bit stereo FLAC. The encoder discards the lowest eight capture bits, then losslessly encodes those 16-bit samples. Compression depends on the input; no music bitrate is guaranteed.
+- `http://<board>:8000/stream.wav`: the original 48 kHz, 24-bit stereo PCM, 2.304 Mbit/s before headers, for debugging and for players without FLAC.
 
-On the Mac, a `.local` name takes 5 s to look up (`gotchas.md`), so the board's IP is quicker.
+`<board>` is the board's IP address or its `esp-shazam-<station MAC>.local` name. On the Mac, a `.local` name takes 5 s to look up (`gotchas.md`), so the IP is quicker.
 
 Historical results: players tried on the previous **24-bit FLAC** output from the Mac on 2026-10-04. These do not validate the current 16-bit output:
 

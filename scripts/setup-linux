@@ -11,8 +11,10 @@ Usage: scripts/setup-linux [--port DEVICE] [--dry-run] [--flash]
 Run as your normal user from an interactive terminal. Requires mise and uv.
 Installs system packages with sudo, installs the pinned ESP32 tools with mise,
 grants this user access to the connected serial device, and runs scripts/check.
-Populate the gitignored firmware/cfg.toml before running. Credentials are never
+Populate the gitignored firmware/cfg.toml before running. Its values are never
 printed or changed. Full stage logs go to target/setup-linux/ with private modes.
+Wi-Fi settings are not part of the build: after a flash, send them to the board
+over USB with scripts/improv-serial provision (docs/usb-setup.md).
 
   --port DEVICE  Serial device (default: ESPFLASH_PORT or /dev/ttyUSB0)
   --dry-run      Print the steps without installing, building, or touching USB
@@ -54,12 +56,13 @@ if "$preview"; then
         'GIT_CONFIG_GLOBAL=/dev/null scripts/check'
     if "$flash"; then
         printf 'GIT_CONFIG_GLOBAL=/dev/null ESPFLASH_PORT=%q scripts/flash\n' "$port"
+        printf 'Then, by hand: scripts/improv-serial provision --port %q --credentials-file FILE\n' "$port"
     fi
     exit 0
 fi
 
 [[ -c "$port" ]] || fail "serial device missing or not a character device: $port"
-[[ -f firmware/cfg.toml ]] || fail 'create firmware/cfg.toml from cfg.toml.example and fill in Wi-Fi credentials'
+[[ -f firmware/cfg.toml ]] || fail 'create firmware/cfg.toml from cfg.toml.example'
 for tool in mise uv sudo; do
     command -v "$tool" >/dev/null || fail "$tool is required; install it before running setup"
 done
@@ -86,12 +89,6 @@ from pathlib import Path
 import tomllib
 
 config = tomllib.loads(Path('firmware/cfg.toml').read_text())['esp-shazam-firmware']
-for key, limit in [('wifi_ssid', 32), ('wifi_pass', 64)]:
-    value = config.get(key)
-    if not isinstance(value, str) or not value or value in ('your-network', 'your-password'):
-        raise SystemExit(f'{key}: missing or placeholder; value withheld')
-    if len(value.encode()) > limit:
-        raise SystemExit(f'{key}: exceeds firmware byte limit; value withheld')
 for key, value in config.items():
     if isinstance(value, str) and any(c in '"\\' or ord(c) < 32 for c in value):
         raise SystemExit(f'{key}: unsupported config-macro characters; value withheld')
@@ -109,5 +106,7 @@ stage espflash mise exec -- espflash --version
 stage check env GIT_CONFIG_GLOBAL=/dev/null scripts/check
 if "$flash"; then
     stage flash env GIT_CONFIG_GLOBAL=/dev/null ESPFLASH_PORT="$port" scripts/flash
+    echo "Flashed. A board without stored Wi-Fi settings now waits for them over USB:"
+    echo "  scripts/improv-serial provision --port $port --credentials-file FILE   (docs/usb-setup.md)"
 fi
 echo "Workstation checks passed. Serial device: $port"

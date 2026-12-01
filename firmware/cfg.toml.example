@@ -1,9 +1,8 @@
 # Copy to firmware/cfg.toml (gitignored) and fill in. Values must not contain " or \ (a toml-cfg limit).
 # After creating cfg.toml for the first time, run `touch src/config.rs` so cargo picks it up.
+# Wi-Fi settings are not build settings: send them to the board over USB (docs/usb-setup.md).
+# The board's network name is esp-shazam-<its station MAC address>.
 [esp-shazam-firmware]
-wifi_ssid = "your-network"
-wifi_pass = "your-password"
-hostname = "esp-shazam"
 # Shared secret for over-the-air updates (POST /api/ota, header X-Ota-Token). Empty disables them.
 ota_token = ""
 pga_gain = 0

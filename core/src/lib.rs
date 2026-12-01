@@ -9,6 +9,8 @@ pub mod decimate;
 pub mod encoder_health;
 pub mod flac;
 pub mod flac_ring;
+pub mod improv;
+pub mod improv_transport;
 pub mod input_gain;
 pub mod media_age;
 
@@ -26,6 +28,7 @@ pub mod fingerprinting {
 pub mod network_lifecycle;
 pub mod ota_image;
 pub mod policy;
+pub mod provisioning;
 pub mod shazam;
 pub mod signal;
 pub mod sonos;
@@ -40,5 +43,6 @@ pub mod stream_write;
 pub mod task_observation;
 pub mod time;
 pub mod wav;
+pub mod wifi_config;
 
 pub mod sonos_upnp;

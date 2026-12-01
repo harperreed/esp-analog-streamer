@@ -1569,3 +1569,23 @@ run this code (plan `2026-11-29-health-supervisor.md`, task 6).
 Opening the UART resets this board as a power-on, which clears the RTC boot record.
 Test the health record over HTTP (`/api/health`, the `health-probe` feature's
 `/api/health-probe/{hang,fail,encoder}` routes), never through a fresh serial session.
+
+## Wi-Fi comes over USB now; four things that follow — 2026-11-30
+
+Read from source and built; no board has run it (`docs/usb-setup.md`).
+
+- **Keep the Wi-Fi record an NVS string.** ESP-IDF 5.5.5 can lose both versions of a blob when
+  a reset lands between the new data chunk and its index: `Page::load`'s last-item check
+  matches any chunk of the key and erases the old data. A string is written new-first and
+  repaired to old-or-new. `firmware/src/wifi_config.rs` cites the lines. Never go back to
+  `EspNvs::set_blob`/`set_str`: they erase first.
+- **The console is binary now.** `serial::Console::open` turns off the VFS line-ending
+  translation both ways, so application log lines end in `\n`, not `\r\n`. It also makes stdin
+  non-blocking. Nothing drains the UART's 128-byte receive FIFO between reads: the main task
+  must keep polling every 10 ms (`health::SERIAL_POLL`), in setup and in `health::supervise`.
+- **Never update a compiled-credentials board to this firmware over the air.** The new image
+  boots without settings, stays pending, and the reset from opening the USB port rolls it
+  back. Flash it over USB, then provision.
+- **`esp-shazam.local` is gone.** The name is `esp-shazam-<station MAC>`. Scripts that default
+  to the old name need HOST. A USB scan takes the radio off its channel for about 2.4 s, and a
+  browser setup dialog scans every few seconds: expect stream gaps while one is open.

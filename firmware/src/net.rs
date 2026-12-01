@@ -1,5 +1,5 @@
 // ABOUTME: Wi-Fi station with a reconnect supervisor, SNTP wall-clock time, and the mDNS name.
-// ABOUTME: ESP-IDF never reconnects by itself, so `LinkSupervisor` owns the link on the main thread.
+// ABOUTME: One owner at a time holds `WifiStation`: serial setup first, then `LinkSupervisor`, both on the main thread.
 
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -11,10 +11,12 @@ use esp_idf_svc::mdns::EspMdns;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::EspSntp;
 use esp_idf_svc::sys::{self, esp};
+use esp_idf_svc::wifi::config::ScanConfig;
 use esp_idf_svc::wifi::{
-    AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiEvent,
+    AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiDeviceId, WifiEvent,
 };
 use esp_shazam_core::network_lifecycle::{Network, Snapshot};
+use esp_shazam_core::provisioning::{self, Credentials};
 
 #[path = "net_policy.rs"]
 mod policy;
@@ -34,16 +36,136 @@ const STREAMING_RADIO: RadioPolicy = RadioPolicy {
     power_save: sys::wifi_ps_type_t_WIFI_PS_NONE,
 };
 
-/// Holds the disconnect observer for the same lifetime as the station driver.
+/// The station driver and its disconnect observer. Whoever holds this value is the only code
+/// that configures, connects or scans the station: `provisioning::run` during setup, then
+/// `LinkSupervisor`. It moves from one to the other and is never shared.
 pub struct WifiStation {
     wifi: BlockingWifi<EspWifi<'static>>,
     network: Network,
+    /// A connection attempt was started and not dropped since. Only then does `leave` call the
+    /// driver, so a boot's first `join` reports no disconnect of its own.
+    attempted: bool,
+    scan_started: Option<Instant>,
     _events: EspSubscription<'static, System>,
 }
+
+/// A scan that has not finished by now has failed. A full scan takes about 2.4 s.
+const SCAN_LIMIT: Duration = Duration::from_secs(10);
 
 impl WifiStation {
     pub fn network(&self) -> Network {
         self.network.clone()
+    }
+
+    /// The station interface's hardware address.
+    pub fn mac(&self) -> Result<[u8; 6]> {
+        Ok(self.wifi.wifi().get_mac(WifiDeviceId::Sta)?)
+    }
+
+    /// Applies `credentials` and starts one connection attempt without waiting for it. The
+    /// driver keeps them in RAM only (`open_station`).
+    pub fn join(&mut self, credentials: &Credentials) -> Result<()> {
+        self.leave();
+        let password = credentials.password();
+        self.wifi
+            .set_configuration(&Configuration::Client(ClientConfiguration {
+                ssid: credentials
+                    .ssid()
+                    .try_into()
+                    .map_err(|_| anyhow!("network name is longer than 32 bytes"))?,
+                password: password
+                    .try_into()
+                    .map_err(|_| anyhow!("password is longer than 64 bytes"))?,
+                auth_method: if password.is_empty() {
+                    AuthMethod::None
+                } else {
+                    AuthMethod::WPA2Personal
+                },
+                ..Default::default()
+            }))?;
+        self.wifi.wifi_mut().connect()?;
+        self.attempted = true;
+        Ok(())
+    }
+
+    /// Starts another connection attempt with the applied credentials. Fails while one is
+    /// still running ("sta is connecting"); that one carries on.
+    pub fn retry(&mut self) {
+        self.attempted = true;
+        if let Err(e) = self.wifi.wifi_mut().connect() {
+            log::debug!("wifi: connect attempt not started: {e}");
+        }
+    }
+
+    /// Drops the association or the attempt in progress, if there is one.
+    pub fn leave(&mut self) {
+        if !std::mem::take(&mut self.attempted) {
+            return;
+        }
+        if let Err(e) = self.wifi.wifi_mut().disconnect() {
+            log::debug!("wifi: disconnect: {e}");
+        }
+    }
+
+    /// Joined to an access point, with or without an address yet.
+    pub fn joined(&self) -> bool {
+        self.wifi.is_connected().unwrap_or(false)
+    }
+
+    /// The station's address while it is joined and holds one.
+    pub fn address(&self) -> Option<Ipv4Addr> {
+        observe_link(&self.wifi, &self.network).address
+    }
+
+    /// Logs the address, the radio policy read back and the association, as every link-up does.
+    pub fn log_connected(&self) {
+        log_link_up(&self.wifi, "connected");
+    }
+
+    pub fn scanning(&self) -> bool {
+        self.scan_started.is_some()
+    }
+
+    /// Starts a scan of every channel without waiting for it. The driver refuses a scan during
+    /// a connection attempt, so an attempt in progress is dropped first; the owner retries
+    /// after the scan. A joined station stays joined and goes off its channel while scanning.
+    pub fn start_scan(&mut self) -> Result<()> {
+        if !self.joined() {
+            self.leave();
+        }
+        self.wifi
+            .wifi_mut()
+            .start_scan(&ScanConfig::default(), false)?;
+        self.scan_started = Some(Instant::now());
+        Ok(())
+    }
+
+    /// `None` while the scan runs or when none was started. Otherwise the networks found, or
+    /// the reason there are none.
+    pub fn poll_scan(&mut self) -> Option<Result<Vec<provisioning::Network>>> {
+        let started = self.scan_started?;
+        if !self.wifi.wifi().is_scan_done().unwrap_or(false) {
+            if started.elapsed() < SCAN_LIMIT {
+                return None;
+            }
+            self.scan_started = None;
+            if let Err(e) = self.wifi.wifi_mut().stop_scan() {
+                log::debug!("wifi: stop scan: {e}");
+            }
+            return Some(Err(anyhow!("scan did not finish")));
+        }
+        self.scan_started = None;
+        let found = self.wifi.wifi_mut().get_scan_result().map(|found| {
+            found
+                .into_iter()
+                .map(|access_point| provisioning::Network {
+                    ssid: access_point.ssid.as_str().to_owned(),
+                    rssi: access_point.signal_strength,
+                    auth_required: access_point.auth_method != Some(AuthMethod::None),
+                })
+                .collect()
+        });
+        Some(found.map_err(Into::into))
     }
 }
 
@@ -73,13 +195,12 @@ pub fn clock_synced() -> bool {
     unix_secs() > CLOCK_SANE_AFTER_SECS
 }
 
-/// Starts Wi-Fi and tries one connect. A failed first connect is logged, not fatal: `LinkSupervisor` keeps trying.
-pub fn start_wifi(
+/// Starts the station driver with no credentials and no connection attempt. `WifiStation::join`
+/// supplies credentials, from the stored record or from a setup trial.
+pub fn open_station(
     modem: impl WifiModemPeripheral + 'static,
     sysloop: EspSystemEventLoop,
     nvs: EspDefaultNvsPartition,
-    ssid: &str,
-    pass: &str,
 ) -> Result<WifiStation> {
     #[cfg(feature = "startup-capture-trace")]
     crate::startup_capture_trace::phase(7, 0);
@@ -87,6 +208,12 @@ pub fn start_wifi(
     #[cfg(feature = "startup-capture-trace")]
     crate::startup_capture_trace::phase(8, driver.as_ref().err().map_or(0, |e| e.code()));
     let mut wifi = BlockingWifi::wrap(driver?, sysloop.clone())?;
+    forget_driver_credentials();
+    // The driver's default is WIFI_STORAGE_FLASH (esp_wifi.h, esp_wifi_set_storage): it would
+    // keep its own copy of every network it is given, trials included. The stored record
+    // (wifi_config.rs) is the only place credentials persist.
+    // SAFETY: a plain call with an enum value; EspWifi::new initialized the driver.
+    esp!(unsafe { sys::esp_wifi_set_storage(sys::wifi_storage_t_WIFI_STORAGE_RAM) })?;
     let network = Network::new();
     let observed_network = network.clone();
     let events = sysloop.subscribe::<WifiEvent, _>(move |event| {
@@ -108,20 +235,7 @@ pub fn start_wifi(
             );
         }
     })?;
-    wifi.set_configuration(&Configuration::Client(ClientConfiguration {
-        ssid: ssid
-            .try_into()
-            .map_err(|_| anyhow!("wifi_ssid is longer than 32 bytes"))?,
-        password: pass
-            .try_into()
-            .map_err(|_| anyhow!("wifi_pass is longer than 64 bytes"))?,
-        auth_method: if pass.is_empty() {
-            AuthMethod::None
-        } else {
-            AuthMethod::WPA2Personal
-        },
-        ..Default::default()
-    }))?;
+    wifi.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
     #[cfg(feature = "startup-capture-trace")]
     crate::startup_capture_trace::phase(9, 0);
     let started = wifi.start();
@@ -141,22 +255,51 @@ pub fn start_wifi(
     // SAFETY: a plain call with an enum value; EspWifi::new initialized the driver.
     esp!(unsafe { sys::esp_wifi_set_ps(STREAMING_RADIO.power_save) })?;
     log_radio_policy("started")?;
-    // Blocks for up to 15 s per step; only boot pays that. `LinkSupervisor` never waits on a connect.
-    match wifi.connect().and_then(|()| wifi.wait_netif_up()) {
-        Ok(()) => log_link_up(&wifi, "connected"),
-        Err(e) => log::warn!("wifi: connect failed: {e}"),
-    }
-    observe_link(&wifi, &network);
     Ok(WifiStation {
         wifi,
         network,
+        attempted: false,
+        scan_started: None,
         _events: events,
     })
 }
 
-/// Owns the station after boot. Its caller polls it about once a second. While the station is
-/// off the AP, a poll starts a non-blocking connect attempt every 5 s, so the board rejoins
-/// within one attempt of the AP returning.
+/// Firmware before runtime provisioning left the driver in WIFI_STORAGE_FLASH, so the driver's
+/// own NVS namespace may still hold that build's network name and password. While the driver
+/// still writes to flash ("The configuration will be stored in NVS", esp_wifi.h,
+/// esp_wifi_set_config), replace a stored station configuration with an empty one. Call it
+/// before `esp_wifi_set_storage(WIFI_STORAGE_RAM)`. A failure leaves the old copy and is not
+/// fatal, because nothing reads it.
+fn forget_driver_credentials() {
+    let mut config = sys::wifi_config_t::default();
+    // SAFETY: the driver is initialized. Station mode enables the interface whose configuration
+    // is read; config is a writable union of the pinned layout.
+    let read =
+        esp!(unsafe { sys::esp_wifi_set_mode(sys::wifi_mode_t_WIFI_MODE_STA) }).and_then(|()| {
+            esp!(unsafe {
+                sys::esp_wifi_get_config(sys::wifi_interface_t_WIFI_IF_STA, &mut config)
+            })
+        });
+    if let Err(e) = read {
+        log::warn!("wifi: cannot read the driver's stored configuration: {e}");
+        return;
+    }
+    // SAFETY: the station interface filled the union's station member.
+    if unsafe { config.sta.ssid[0] } == 0 {
+        return;
+    }
+    let mut empty = sys::wifi_config_t::default();
+    // SAFETY: the station interface is enabled; `empty` is zeroed and lives across the call.
+    match esp!(unsafe { sys::esp_wifi_set_config(sys::wifi_interface_t_WIFI_IF_STA, &mut empty) }) {
+        Ok(()) => log::info!("wifi: removed the driver's stored copy of old credentials"),
+        Err(e) => log::warn!("wifi: the driver's stored credentials were not removed: {e}"),
+    }
+}
+
+/// Owns the station once the runtime starts. Its caller polls it about once a second. While the
+/// station is off the AP, a poll starts a non-blocking connect attempt every 5 s, so the board
+/// rejoins within one attempt of the AP returning. This is the only retry loop for stored
+/// credentials that stop working; a scan asked for over USB pauses it.
 pub struct LinkSupervisor {
     station: WifiStation,
     up: bool,
@@ -174,6 +317,12 @@ impl LinkSupervisor {
             ever_up: up,
             last_attempt: None,
         }
+    }
+
+    /// For the serial setup service, which runs on the same thread between polls: it scans and
+    /// reads the address, and leaves connecting to `poll`.
+    pub fn station_mut(&mut self) -> &mut WifiStation {
+        &mut self.station
     }
 
     /// Looks at the link once and never waits on a connect. True while the station holds an address.
@@ -202,12 +351,10 @@ impl LinkSupervisor {
         let attempt_due = self
             .last_attempt
             .is_none_or(|at| at.elapsed() >= RETRY_INTERVAL);
-        if !joined && attempt_due {
+        // A connection attempt would abort the scan a USB client asked for.
+        if !joined && attempt_due && !self.station.scanning() {
             self.last_attempt = Some(Instant::now());
-            // Fails when an attempt is still running ("sta is connecting"); that one carries on.
-            if let Err(e) = wifi.wifi_mut().connect() {
-                log::debug!("wifi: connect attempt not started: {e}");
-            }
+            self.station.retry();
         }
         false
     }
