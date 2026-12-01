@@ -1,10 +1,11 @@
-# ABOUTME: Pushes an app image to a board over HTTP (POST /api/ota with the shared token), then waits for the board to
-# ABOUTME: come back and checks that the ELF sha it reports is the one inside the image. Host-testable helpers, main does I/O.
+# ABOUTME: Pushes an app image to a board over HTTP (POST /api/ota with the board's update token, read from a file), then waits for the
+# ABOUTME: board to come back and checks that the ELF sha it reports is the one inside the image. Host-testable helpers, main does I/O.
 import argparse
 import http.client
 import json
 import os
 import re
+import stat
 import sys
 import time
 import urllib.request
@@ -33,10 +34,31 @@ def describe(head):
     return dict(version=text(d[16:48]), project=text(d[48:80]), idf_version=text(d[112:144]), elf_sha256=d[144:176].hex())
 
 
-def token_from(explicit, environment, cfg_text):
-    """The token to send: --token, else $OTA_TOKEN, else cfg.toml's ota_token; empty means nothing to send."""
-    if explicit:
-        return explicit
+def token_file(path, warn):
+    """The token on the first line of the file that `scripts/improv-serial updates on --token-file` wrote, taken
+    exactly as written. No message carries any of the file's content."""
+    try:
+        with open(path, 'rb') as file:
+            mode = os.fstat(file.fileno()).st_mode
+            line = file.read().split(b'\n', 1)[0]
+    except OSError as error:
+        raise Failure(f'token file not read: {error.strerror}') from None
+    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+        warn('token file is readable by other users; chmod 600 it')
+    try:
+        token = (line[:-1] if line.endswith(b'\r') else line).decode()
+    except UnicodeDecodeError:
+        raise Failure('token file is not UTF-8') from None
+    if not token:
+        raise Failure('token file has no token on its first line')
+    return token
+
+
+def token_from(from_file, environment, cfg_text):
+    """The token to send: the --token-file's, else $OTA_TOKEN, else cfg.toml's ota_token (the token a workstation
+    build seeded its board with); empty means nothing to send."""
+    if from_file:
+        return from_file
     if environment.get('OTA_TOKEN'):
         return environment['OTA_TOKEN']
     match = re.search(r'^\s*ota_token\s*=\s*"([^"]*)"', cfg_text or '', re.M)
@@ -69,9 +91,15 @@ def refusal_before_upload(ota_status_body):
     while its running image is still pending verification (409, Refusal::Pending) before reading the body, and a
     client still sending the image then sees a connection reset instead of the answer; asking first avoids that."""
     try:
-        state = json.loads(ota_status_body).get('running_state')
+        status = json.loads(ota_status_body)
+        state, setting = status.get('running_state'), status.get('setting')
     except (ValueError, AttributeError, TypeError):
         return None
+    # The firmware judges the update setting first (403), then the pending image (409).
+    if setting == 'off':
+        return 'over-the-air updates are off on this board; turn them on over USB (scripts/improv-serial updates on)'
+    if setting == 'undecided':
+        return 'over-the-air updates are not chosen on this board yet; turn them on over USB (scripts/improv-serial updates on)'
     if state == 'pending_verify':
         return 'running image not yet validated (pending_verify); retry after the health mark'
     return None
@@ -112,24 +140,37 @@ def wait_for_board(host, expected_sha, deadline_s, boot_before=None, now=time.mo
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog='scripts/ota-push', description='Push an app image (espflash save-image output) to a board over HTTP and confirm it boots into it.')
+    parser = argparse.ArgumentParser(prog='scripts/ota-push', allow_abbrev=False, description='Push an app image (espflash save-image output) to a board over HTTP and confirm it boots into it.')
     parser.add_argument('host', help='board address')
     parser.add_argument('image', help='app image file (.bin from espflash save-image, not the ELF)')
-    parser.add_argument('--token', help='upload token (default: $OTA_TOKEN, else ota_token in firmware/cfg.toml)')
-    parser.add_argument('--cfg', default='firmware/cfg.toml', help='cfg.toml to read ota_token from')
+    parser.add_argument('--token-file', metavar='PATH',
+                        help="file holding the board's update token on its first line, as scripts/improv-serial updates on "
+                             'writes it (default: $OTA_TOKEN, else ota_token in firmware/cfg.toml). The token is never '
+                             'taken as an argument and never printed.')
+    parser.add_argument('--cfg', default='firmware/cfg.toml',
+                        help='cfg.toml to read ota_token from: the token a workstation build seeded its board with')
     parser.add_argument('--wait', type=float, default=120.0, help='seconds to wait for the board to come back (default 120)')
     parser.add_argument('--timeout', type=float, default=180.0, help='upload socket timeout in seconds')
     args = parser.parse_args(argv)
-    image = open(args.image, 'rb').read()
+    with open(args.image, 'rb') as file:
+        image = file.read()
     try:
         description = describe(image[:HEAD_BYTES])
     except Failure as error:
         print(f'FAIL  {error}', file=sys.stderr)
         return 2
-    cfg_text = open(args.cfg).read() if os.path.exists(args.cfg) else ''
-    token = token_from(args.token, os.environ, cfg_text)
+    cfg_text = ''
+    if os.path.exists(args.cfg):
+        with open(args.cfg) as file:
+            cfg_text = file.read()
+    try:
+        from_file = token_file(args.token_file, lambda text: print(f'warning: {text}', file=sys.stderr)) if args.token_file else None
+    except Failure as error:
+        print(f'FAIL  {error}', file=sys.stderr)
+        return 2
+    token = token_from(from_file, os.environ, cfg_text)
     if not token:
-        print('FAIL  no token: pass --token, set OTA_TOKEN, or set ota_token in cfg.toml', file=sys.stderr)
+        print('FAIL  no token: pass --token-file, set OTA_TOKEN, or set ota_token in cfg.toml', file=sys.stderr)
         return 2
     try:
         _, boot_before = identity(args.host)
