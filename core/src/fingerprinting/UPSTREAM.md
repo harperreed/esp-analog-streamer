@@ -12,3 +12,7 @@ Changes for esp-shazam (the golden tests in core/tests/golden.rs prove output by
    `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` bytes (8191 in the firmware) in internal RAM first; one big
    allocation lands in PSRAM instead.
 3. signature_format.rs: deprecated `base64::encode/decode` replaced by base64 0.22's `Engine` API.
+4. algorithm.rs and signature_format.rs: each band's peak list, the binary encoders' buffers and the
+   URI string start with `PSRAM_SIZED_BYTES` (8192) of capacity, and `encode_to_uri` writes base64
+   into that string in place. Lists that grew from empty took up to 24 KB of internal RAM in pieces
+   during a fingerprint (`core/tests/lookup_allocations.rs`).
