@@ -1,12 +1,22 @@
 # ABOUTME: Drives aiosendspin's real Sendspin server (the library inside Music Assistant) against sendspin/examples/sendspin_host on 127.0.0.1.
-# ABOUTME: Checks unpaired access, Pairing PSK pairing, reconnect, unpair and Origin refusal; any client noncompliance the server flags fails a check.
+# ABOUTME: Checks unpaired access, Pairing PSK pairing, reconnect, unpair and Origin refusal; with --device, runs one unpaired session against a board.
 """Usage: scripts/sendspin-interop [--verbose]   (the wrapper builds the harness and supplies --harness)
+       scripts/sendspin-interop --device HOST [--port 8928] [--path /sendspin] [--seconds 30] [--verbose]
 
-Every connection goes to 127.0.0.1. The driver never calls SendspinServer.start_server, so it
-starts no mDNS advertising or discovery and no listening socket: the server only dials the harness.
+Without --device every connection goes to 127.0.0.1. The driver never calls
+SendspinServer.start_server, so it starts no mDNS advertising or discovery and no listening
+socket: the server only dials the harness.
 
 Checks A to E run twice: on a lenient server, which logs each deviation it tolerates, and on a
 strict one (allow_noncompliant_clients=False), which rejects the client at the first deviation.
+Check G runs the device mode's session against the harness.
+
+With --device the same server dials a board at ws://HOST:PORT/PATH, as a server-initiated
+Sendspin server does, and runs one unpaired-access session: handshake, approval of the source,
+signal, start, N seconds of decoded audio with its rate and timestamps, stop, close. It prints
+PASS or FAIL per check and then one line of JSON. The board needs its Settings switch on and
+"Allow without pairing" on. Nothing is stored on the board: the server's identity and its
+approval live in memory for the run.
 """
 import argparse
 import asyncio
@@ -32,6 +42,11 @@ PCM_BYTES_WANTED = 48_000 * 2 * 2 // 2
 LOUD_PEAK = 3277
 TIMESTAMP_TOLERANCE_US = 1_000_000
 TAIL_LINES = 40
+# One 4096-sample FLAC frame at 48 kHz is one chunk: 11.72 a second.
+CHUNKS_PER_S = 48_000 / 4096
+RATE_TOLERANCE = 0.10
+# A board's first state waits for its first clock burst over Wi-Fi.
+SIGNAL_TIMEOUT_S = 20.0
 
 
 class Failure(Exception):
@@ -312,6 +327,165 @@ class Pass:
         return ['harness forgot the server id, client/goodbye reason unpaired, connection closed, server record removed']
 
 
+async def device_session(url, seconds, strict=False):
+    """One unpaired-access session against the source at `url`. Returns (checks, summary):
+    checks is a list of (name, problem or None, facts); a check after a failed one is skipped."""
+    summary = {'device': url, 'seconds_requested': seconds}
+    checks, client_events, server_events = [], [], []
+    server = SendspinServer(asyncio.get_running_loop(), Identity.generate(), 'Linecast interop test',
+                            pairing_store=InMemoryServerPairingStore(), allow_noncompliant_clients=not strict)
+    server.add_event_listener(lambda _server, event: server_events.append(event))
+    state = {}
+
+    async def connect():
+        await bounded(server.connect_to_client_and_wait(url), f'the WebSocket connection to {url}')
+        client = (await until(lambda: [c for c in server.clients if c.connection is not None],
+                              'the server to admit the client (Noise handshake and hellos)'))[0]
+        client.add_event_listener(lambda _client, event: client_events.append(event))
+        state['client'] = client
+        summary.update(client_id=client.client_id, name=client.name)
+        expect(client.connection.is_encrypted, 'the connection is not encrypted')
+        expect(client.connection.psk_category is PskCategory.SENTINEL, f'PSK category is {client.connection.psk_category}, expected sentinel')
+        expect(SOURCE_ROLE in client.negotiated_role_ids, f'{SOURCE_ROLE} was not negotiated: {client.negotiated_role_ids}')
+        expect(client.info.unpaired_access.enabled is True,
+               'client/hello says unpaired_access.enabled false: turn "Allow without pairing" on in Settings')
+        return [f'Noise handshake on the Sentinel PSK with "{client.name}" ({client.client_id}); {SOURCE_ROLE} offered, unpaired access on']
+
+    async def approve():
+        client = state['client']
+        # Give a wrong activation time to show up before judging that there is none.
+        await asyncio.sleep(0.3)
+        expect(SOURCE_ROLE not in client.active_role_ids, 'the source role was active before approval')
+        await bounded(server.trust_unpaired(client.client_id, approved_roles=frozenset({'source'})), 'trust_unpaired')
+        await until(lambda: SOURCE_ROLE in client.active_role_ids, f'{SOURCE_ROLE} to become active after approval')
+        return ['no role before approval; approved for source as Music Assistant does it: role active']
+
+    async def signal():
+        # The client may send client/state only once its time filter holds a measurement, so the
+        # state arriving also shows that a clock burst completed: the server has no other view of it.
+        signals = await until(lambda: [e for e in client_events if isinstance(e, SourceSignalChangedEvent)],
+                              'client/state with source.signal (it follows the first clock burst)', SIGNAL_TIMEOUT_S)
+        summary['signal'] = signals[-1].signal.value
+        return [f'clock burst completed and source.signal is {summary["signal"]} (either value passes)']
+
+    async def stream():
+        client, first = state['client'], len(client_events)
+        role = client.role(SOURCE_ROLE)
+        expect(role is not None, f'the client has no {SOURCE_ROLE} role object')
+        role.request_start()
+        started = (await until(lambda: [e for e in client_events[first:] if isinstance(e, (SourceStreamStartedEvent, SourceStreamEndedEvent))],
+                               'client-stream/start after the start command'))[0]
+        expect(isinstance(started, SourceStreamStartedEvent), 'the client declined the start (client-stream/end with no stream open)')
+        state['stream'] = (role, first, iterator := aiter(started.handle))
+        fmt = started.audio_format
+        summary['format'] = {'sample_rate': fmt.sample_rate, 'bit_depth': fmt.bit_depth, 'channels': fmt.channels}
+        loop, offsets, arrivals, pcm_bytes, peak = asyncio.get_running_loop(), [], [], 0, 0
+        end = loop.time() + seconds
+        while loop.time() < end:
+            chunk, timestamp_us = await bounded(anext(iterator), 'a decoded audio chunk')
+            offsets.append(timestamp_us - server.clock.now_us())
+            arrivals.append(loop.time())
+            pcm_bytes += len(chunk)
+            if len(chunk) >= 2:
+                peak = max(peak, int(np.abs(np.frombuffer(chunk[:len(chunk) // 2 * 2], dtype='<i2').astype(np.int32)).max()))
+        span = arrivals[-1] - arrivals[0]
+        rate = (len(arrivals) - 1) / span if span > 0 else 0.0
+        summary.update(chunks=len(arrivals), stream_seconds=round(span, 3), chunks_per_s=round(rate, 3),
+                       pcm_seconds=round(pcm_bytes / (fmt.sample_rate * fmt.channels * fmt.bit_depth // 8), 3), peak=peak,
+                       offset_ms={'min': round(min(offsets) / 1000, 1), 'max': round(max(offsets) / 1000, 1),
+                                  'mean': round(sum(offsets) / len(offsets) / 1000, 1)})
+        problems = []
+        if (fmt.sample_rate, fmt.bit_depth, fmt.channels) != (48_000, 16, 2):
+            problems.append(f'format is {fmt.sample_rate} Hz / {fmt.bit_depth}-bit / {fmt.channels} ch, expected 48000 / 16 / 2')
+        if abs(rate - CHUNKS_PER_S) > CHUNKS_PER_S * RATE_TOLERANCE:
+            problems.append(f'{rate:.2f} chunks a second, expected {CHUNKS_PER_S:.2f} within {RATE_TOLERANCE:.0%}')
+        if max(abs(offset) for offset in offsets) > TIMESTAMP_TOLERANCE_US:
+            problems.append(f'chunk timestamps are {summary["offset_ms"]["min"]} to {summary["offset_ms"]["max"]} ms from the server clock, '
+                            f'outside {TIMESTAMP_TOLERANCE_US // 1000} ms')
+        expect(not problems, '; '.join(problems))
+        return [f'48000 Hz/16-bit/2 ch; {len(arrivals)} chunks in {span:.1f} s = {rate:.2f}/s (expected {CHUNKS_PER_S:.2f}); '
+                f'{summary["pcm_seconds"]} s of PCM decoded, peak {peak} of 32767',
+                f'chunk timestamp minus server clock at arrival: min {summary["offset_ms"]["min"]} ms, '
+                f'max {summary["offset_ms"]["max"]} ms, mean {summary["offset_ms"]["mean"]} ms']
+
+    async def stop():
+        role, first, iterator = state['stream']
+        role.request_stop()
+        await until(lambda: [e for e in client_events[first:] if isinstance(e, SourceStreamEndedEvent)], 'client-stream/end after the stop command')
+
+        async def drain():
+            async for _ in iterator:
+                pass
+        await bounded(drain(), 'the stream handle to end')
+        return ['stop: the client ended the stream']
+
+    async def close():
+        client = state['client']
+        expect(client.connection is not None, 'the connection was already gone before the close')
+        server.disconnect_from_client(url)
+        await until(lambda: client.connection is None, 'the server to drop the connection')
+        # Private: SendspinClient has no public accessor for the deviations it has logged.
+        summary['noncompliance'] = sorted(client._noncompliance_logged)  # noqa: SLF001
+        expect(not summary['noncompliance'], f'the server flagged client noncompliance: {summary["noncompliance"]}')
+        return ['connection closed by the server; no client noncompliance flagged']
+
+    try:
+        failed = False
+        for name, step, needs in (('connect', connect, None), ('approve', approve, 'client'), ('signal', signal, 'client'),
+                                  ('stream', stream, 'client'), ('stop', stop, 'stream'), ('close', close, 'client')):
+            # A failed handshake or approval leaves nothing to test; a failed stream can still be stopped and closed.
+            if (needs and needs not in state) or (failed and name in ('approve', 'signal', 'stream')):
+                checks.append((name, 'skipped: an earlier check failed', []))
+                continue
+            try:
+                checks.append((name, None, await step()))
+            except Failure as failure:
+                checks.append((name, str(failure), []))
+                failed = True
+            except Exception as error:  # A library exception is a failed check, not a crashed run.
+                checks.append((name, f'{type(error).__name__}: {error}', []))
+                failed = True
+    finally:
+        await server.close()
+    summary['failed'] = [name for name, problem, _ in checks if problem]
+    summary['result'] = 'fail' if summary['failed'] else 'pass'
+    return checks, summary
+
+
+async def check_device_mode(binary):
+    """G. The device mode's session, against the harness."""
+    harness = Harness(binary, 'on')
+    await harness.start()
+    try:
+        checks, summary = await device_session(harness.url, 3)
+        failed = [f'{name}: {problem}' for name, problem, _ in checks if problem]
+        expect(not failed, '; '.join(failed))
+        expect(summary['client_id'] == harness.client_id, 'the session reached another client')
+        expect(summary['signal'] == 'present', f'the harness reports signal present, the session saw {summary["signal"]}')
+        expect(summary['peak'] >= LOUD_PEAK, f'the decoded tone is near silence: peak {summary["peak"]}')
+        expect(len(harness.since(0, 'closed')) == 1, 'the harness did not see the connection close')
+        return [fact for _, _, facts in checks for fact in facts], harness
+    except Failure as failure:
+        failure.harness = harness
+        raise
+    finally:
+        await harness.stop()
+
+
+async def run_device(args, capture):
+    path = args.path if args.path.startswith('/') else f'/{args.path}'
+    checks, summary = await device_session(f'ws://{args.device}:{args.port}{path}', args.seconds)
+    for name, problem, facts in checks:
+        print(f'{"FAIL" if problem else "PASS"}  {name}' + (f': {problem}' if problem else ''))
+        for fact in facts:
+            print(f'      - {fact}')
+    for line in capture.lines:
+        print(f'      aiosendspin log: {line}')
+    summary['aiosendspin_warnings'] = len(capture.lines)
+    print(json.dumps(summary, separators=(',', ':')))
+    return 1 if summary['failed'] else 0
+
+
 async def check_origin(binary):
     """F. Origin is refused."""
     harness = Harness(binary, 'on')
@@ -374,9 +548,17 @@ async def run_check(name, check, run, capture, results):
 
 async def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--harness', required=True, help='path to the built sendspin_host example')
+    parser.add_argument('--harness', help='path to the built sendspin_host example (the localhost checks)')
+    parser.add_argument('--device', metavar='HOST', help='run one unpaired-access session against the board at this address')
+    parser.add_argument('--port', type=int, default=8928, help='the board\'s Sendspin port (default 8928)')
+    parser.add_argument('--path', default='/sendspin', help='the WebSocket endpoint (default /sendspin)')
+    parser.add_argument('--seconds', type=float, default=30.0, help='how long to receive audio in device mode (default 30)')
     parser.add_argument('--verbose', action='store_true', help="print aiosendspin's DEBUG log on stderr")
     args = parser.parse_args()
+    if (args.device is None) == (args.harness is None):
+        parser.error('give exactly one of --device and --harness')
+    if args.seconds <= 0:
+        parser.error('--seconds must be positive')
 
     capture = LogCapture()
     library_log = logging.getLogger('aiosendspin')
@@ -387,6 +569,9 @@ async def main():
         stderr = logging.StreamHandler()
         stderr.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s'))
         library_log.addHandler(stderr)
+
+    if args.device is not None:
+        return await run_device(args, capture)
 
     results = []
     for strict in (False, True):
@@ -400,6 +585,7 @@ async def main():
         finally:
             await run.close()
     await run_check('F Origin is refused', lambda: check_origin(args.harness), None, capture, results)
+    await run_check('G device mode against the harness', lambda: check_device_mode(args.harness), None, capture, results)
 
     failed = [name for name, passed in results if not passed]
     print(f'aiosendspin WARNING/ERROR log lines in the whole run: {len(capture.lines)}')
