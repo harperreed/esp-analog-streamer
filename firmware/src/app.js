@@ -2,6 +2,30 @@
 // ABOUTME: Polling confirms saved settings and keeps playback state separate from requested actions.
 const $ = (id) => document.getElementById(id);
 const set = (id, property, value) => { const node = $(id); if (node) node[property] = value; };
+// The sign and the signal path: a class and a few words each, from what the page already polls.
+const stage = (id, state, word, note) => {
+  set(`st-${id}`, 'className', state);
+  set(`st-${id}-word`, 'textContent', word);
+  set(`st-${id}-note`, 'textContent', note);
+};
+const levels = [];
+// The plot runs from -90 dBFS at the bottom to 0 at the top; forty samples at 3 s span two minutes.
+function trace(level, threshold) {
+  levels.push(level);
+  if (levels.length > 40) levels.shift();
+  const y = (db) => (30 - Math.max(0, Math.min(1, (db + 90) / 90)) * 30).toFixed(1);
+  const points = levels.map((db, i) => `${(100 - (levels.length - 1 - i) * 2.5).toFixed(1)},${y(db)}`).join(' ');
+  $('trace')?.setAttribute?.('points', points);
+  for (const edge of ['y1', 'y2']) $('trace-floor')?.setAttribute?.(edge, y(threshold));
+}
+let streamFormat = '';
+let streamHealth = null;
+// The stream stage needs two facts: the format from /api/sonos and the encoder's state from /api/health.
+function renderStream() {
+  const bad = streamHealth && (streamHealth.mode !== 'normal' || streamHealth.capture !== 'ok' || streamHealth.encoder !== 'healthy');
+  stage('stream', bad ? 'fault' : streamHealth ? 'ready' : '', streamFormat || '–',
+    bad ? (streamHealth.mode !== 'normal' ? `${streamHealth.mode} mode: see System` : 'not healthy: see System') : 'port 8000, any player');
+}
 let sonosSnapshot = null;
 let sonosBusy = false;
 let sonosEdited = false;
@@ -71,6 +95,12 @@ function renderSonos(s, observed = true) {
   set('sonos-status', 'textContent', s.state.replaceAll('_', ' '));
   set('sonos-error', 'textContent', s.last_error || '');
   const active = s.groups.find(g => g.player_id === s.active_player_id);
+  streamFormat = activeFormat;
+  renderStream();
+  const chosen = s.groups.find(g => g.player_id === s.config.player_id);
+  if (!s.config.enabled) stage('sonos', '', 'Off', 'turn it on in Settings');
+  else stage('sonos', s.last_error ? 'fault' : s.state === 'playing' ? 'live' : 'ready', s.state.replaceAll('_', ' '),
+    active?.name || chosen?.name || 'no speaker chosen');
   set('sonos-active', 'textContent', s.active_player_id ? `Active destination: ${active?.name || 'previously selected destination'}` : '');
   set('sonos-destination', 'disabled', sonosBusy || Boolean(sonosPending));
   set('sonos-discover', 'disabled', sonosBusy);
@@ -120,7 +150,10 @@ async function refreshSonos() {
     const snapshot = await response.json();
     if (!sonosBusy && version === sonosVersion) renderSonos(snapshot);
   } catch (error) {
-    if (version === sonosVersion) set('sonos-error', 'textContent', 'Sonos status unavailable; retrying…');
+    if (version === sonosVersion) {
+      set('sonos-error', 'textContent', 'Sonos status unavailable; retrying…');
+      stage('sonos', 'fault', 'No answer', 'retrying');
+    }
   }
 }
 
@@ -240,6 +273,8 @@ const words = (word) => (word == null ? 'none' : String(word).replaceAll('_', ' 
 let resumeSent = false;
 function renderHealth(h) {
   const safe = h?.mode === 'safe';
+  set('system-sign', 'className', h && !safe ? 'sign small' : 'sign small fault');
+  set('system-sign-word', 'textContent', !h ? 'No answer' : safe ? 'Safe mode' : h.mode === 'setup' ? 'Waiting for setup' : 'In service');
   set('system-safe', 'hidden', !safe);
   set('system-safe-reason', 'textContent', safe
     ? `Normal operation stopped after ${h.consecutive_failures} failed boots in a row. Last failure: ${words(h.last_failure)}; last reset: ${words(h.last_reset)}. Capture, the stream and Sonos are off; updates still work. The board tries normal operation again after 30 minutes, or now with Resume.`
@@ -307,6 +342,11 @@ async function refresh() {
     const audio = s.audio_present ? 'audio playing' : 'quiet';
     const label = off ? `${audio} · recognition off` : `${audio} · ${s.state.replace('_', ' ')}`;
     $('status').textContent = `${label} · ${s.level_dbfs.toFixed(1)} dBFS${paused}`;
+    set('sign', 'className', s.audio_present ? 'sign live' : 'sign');
+    set('sign-word', 'textContent', s.audio_present ? 'On air' : 'Standing by');
+    set('sign-level', 'textContent', s.level_dbfs.toFixed(1));
+    trace(s.level_dbfs, s.quiet_threshold_dbfs);
+    stage('in', s.audio_present ? 'live' : 'ready', s.audio_present ? 'Audio' : 'Quiet', `quiet is below ${s.quiet_threshold_dbfs} dBFS`);
     const n = s.now;
     $('now').hidden = !n;
     $('idle').hidden = Boolean(n) || off;
@@ -327,11 +367,26 @@ async function refresh() {
     }));
   } catch (e) {
     $('status').textContent = 'board unreachable, retrying…';
+    set('sign', 'className', 'sign fault');
+    set('sign-word', 'textContent', 'No answer');
+    stage('in', 'fault', '–', 'board unreachable');
   }
+}
+// Health is small and changes slowly: the Playback page asks for it every nine seconds.
+async function refreshStreamHealth() {
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    streamHealth = response.ok ? await response.json() : null;
+  } catch (error) {
+    streamHealth = null;
+  }
+  renderStream();
 }
 if ($('status')) {
   refresh();
   setInterval(refresh, 3000);
+  refreshStreamHealth();
+  setInterval(refreshStreamHealth, 9000);
 }
 refreshSonos();
 setInterval(refreshSonos, 3000);
