@@ -384,3 +384,27 @@ proptest! {
         let _ = ws::upgrade(&host::HostCrypto::new(), &bytes, "/sendspin");
     }
 }
+
+#[test]
+fn a_ping_fits_between_the_fragments_of_the_longest_message() {
+    use esp_shazam_sendspin::{MAX_INBOUND_MESSAGE_BYTES, RECEIVE_BUFFER_BYTES};
+    let mask = [5, 6, 7, 8];
+    let body = vec![b'x'; MAX_INBOUND_MESSAGE_BYTES];
+    let mut stream = client_frame(false, 2, mask, &body[..MAX_INBOUND_MESSAGE_BYTES - 10]);
+    stream.extend(client_frame(true, 9, mask, &[b'p'; 125]));
+    stream.extend(client_frame(
+        true,
+        0,
+        mask,
+        &body[MAX_INBOUND_MESSAGE_BYTES - 10..],
+    ));
+    for piece in [1, 97, 5000] {
+        assert_eq!(
+            decode(&stream, piece, RECEIVE_BUFFER_BYTES),
+            (
+                vec![Seen::Ping(vec![b'p'; 125]), Seen::Binary(body.clone())],
+                None
+            )
+        );
+    }
+}

@@ -23,7 +23,7 @@ use esp_shazam_sendspin::messages::{Goodbye, HelloInfo};
 use esp_shazam_sendspin::pairing::Store;
 use esp_shazam_sendspin::session::{Action, Event, Session, Status};
 use esp_shazam_sendspin::ws::{self, frame_header, Incoming, Opcode, Receiver};
-use esp_shazam_sendspin::{base64url, chunk, MAX_INBOUND_MESSAGE_BYTES, PATH};
+use esp_shazam_sendspin::{base64url, chunk, PATH, RECEIVE_BUFFER_BYTES};
 use host::HostCrypto;
 use serde_json::json;
 
@@ -106,7 +106,7 @@ fn serve(
 ) -> std::io::Result<()> {
     socket.set_nodelay(true)?;
     socket.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut buffer = vec![0u8; MAX_INBOUND_MESSAGE_BYTES + 14];
+    let mut buffer = vec![0u8; RECEIVE_BUFFER_BYTES];
     let mut filled = 0;
     let head_end = loop {
         if let Some(end) = ws::head_end(&buffer[..filled]) {

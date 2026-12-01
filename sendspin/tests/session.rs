@@ -1023,13 +1023,34 @@ fn unknown_messages_and_binary_types_are_ignored() {
 
 #[test]
 fn fragment_sequences_follow_messaging_mds_rules() {
-    // A whole fragmented message is tracked and dropped: nothing this client reads is that large.
+    // A fragmented message of a type this client does not implement is tracked and dropped.
     let mut rig = Rig::active(|_, _| {});
-    assert_eq!(rig.binary(&[1, 0b10, 0, b'{']), []);
-    assert_eq!(rig.binary(&[1, 0, b'x']), []);
-    assert_eq!(rig.binary(&[1, 0b01, b'}']), []);
+    assert_eq!(rig.binary(&[1, 0b10, 4, 9]), []);
+    assert_eq!(rig.binary(&[1, 0, 9]), []);
+    assert_eq!(rig.binary(&[1, 0b01, 9]), []);
     assert_eq!(rig.binary(&[1, 0b11, 4, 9, 9]), []);
     assert_eq!(rig.send("future/message", json!({})), []);
+    // A fragmented JSON message is joined and handled like any other: here, a deactivation.
+    rig.start_stream();
+    let message = br#"{"type":"server/activate","payload":{"activities":[]}}"#;
+    let mut first = vec![1, 0b10, 0];
+    first.extend_from_slice(&message[..10]);
+    assert_eq!(rig.binary(&first), []);
+    let mut middle = vec![1, 0];
+    middle.extend_from_slice(&message[10..30]);
+    assert_eq!(rig.binary(&middle), []);
+    let mut last = vec![1, 0b01];
+    last.extend_from_slice(&message[30..]);
+    assert_eq!(rig.binary(&last), [Sent::CloseStream, stream_end()]);
+    // "A receiver MAY close the connection when the concatenated data received so far exceeds
+    // a limit it chooses": 4,096 bytes of JSON.
+    let mut rig = Rig::active(|_, _| {});
+    let mut first = vec![1, 0b10, 0];
+    first.extend_from_slice(&[b' '; 3000]);
+    assert_eq!(rig.binary(&first), []);
+    let mut more = vec![1, 0];
+    more.extend_from_slice(&[b' '; 1097]);
+    assert_eq!(rig.binary(&more), [Sent::Close]);
     // "Malformed sequences are protocol errors; the receiver MUST close the connection."
     let malformed: [&[&[u8]]; 7] = [
         &[&[1, 0b10, 0], &[1, 0b10, 0]], // a first fragment while one is in flight
@@ -1092,5 +1113,105 @@ proptest! {
             closed |= actions.iter().any(|action| matches!(action, Action::Close));
             prop_assert_eq!(closed, rig.session.status().phase == Phase::Closed);
         }
+    }
+}
+
+#[test]
+fn a_rejected_activation_after_a_re_handshake_still_applies_the_new_psks_limits() {
+    // A paired server is streaming, re-handshakes to the Sentinel, and then sends an activation
+    // this client rejects with pair/abort. Unpaired access is off, so the Sentinel-keyed session
+    // may not keep the source role or the stream.
+    let (mut rig, _) = Rig::new(paired);
+    rig.handshake(&[0x77; 32], "lt");
+    rig.hello();
+    let sent = rig.activate(&["playback"], Some(&["source@v1"]));
+    rig.sync(sent);
+    rig.start_stream();
+    let sentinel = pairing::sentinel_psk(&rig.c);
+    rig.rehandshake(&sentinel, "sn");
+    let sent = rig.send(
+        "server/activate",
+        json!({"activities": ["pairing"], "pairing": {"method": "static_pairing_code"}}),
+    );
+    assert_eq!(
+        sent,
+        [
+            Sent::CloseStream,
+            stream_end(),
+            Sent::Json(
+                json!({"type": "pair/abort", "payload": {"reason": "method_not_supported"}})
+            ),
+        ]
+    );
+    assert_eq!(rig.chunk(rig.now, b"frame"), None);
+    assert!(!rig.session.status().source_active);
+    assert!(!rig.session.status().playback);
+    assert_eq!(
+        rig.send("server/command", json!({"source": {"command": "start"}})),
+        []
+    );
+}
+
+#[test]
+fn a_re_handshake_cannot_stretch_the_provisional_wait_or_be_repeated_without_end() {
+    // Before the first activation the 30 seconds run from client/hello, whatever is re-keyed.
+    let (mut rig, _) = Rig::new(|_, _| {});
+    let sentinel = pairing::sentinel_psk(&rig.c);
+    rig.handshake(&sentinel, "sn");
+    rig.hello();
+    let mut closed_after = None;
+    for second in 1..=40 {
+        if second % 10 == 0 {
+            rig.rehandshake(&sentinel, "sn");
+        }
+        if rig.tick(SECOND) == [Sent::Close] {
+            closed_after = Some(second);
+            break;
+        }
+    }
+    assert_eq!(closed_after, Some(30));
+
+    // An unpaired session gets a few re-handshakes (pairing needs two), not a supply of them:
+    // each costs the device five scalar multiplications.
+    let mut rig = Rig::active(|_, _| {});
+    let mut closed_at = None;
+    for attempt in 1..=20 {
+        let hash = rig.hash.clone();
+        let message = rig.message_1(&hash, &sentinel, "sn");
+        let mut plain = vec![0u8];
+        plain.extend(message.bytes());
+        let sent = rig.binary(&plain);
+        if sent == [Sent::Close] {
+            closed_at = Some(attempt);
+            break;
+        }
+        let [Sent::Json(reply)] = &sent[..] else {
+            panic!("{sent:?}")
+        };
+        let reply = reply.clone();
+        // The server verifies message 2 with the handshake it wrote message 1 with.
+        rig.finish_rehandshake(&reply);
+        rig.activate(&[], None);
+    }
+    assert_eq!(closed_at, Some(9));
+}
+
+impl Rig {
+    /// An in-band re-handshake to `psk`, up to the point where the server holds the new keys.
+    fn rehandshake(&mut self, psk: &[u8; 32], category: &str) {
+        let hash = self.hash.clone();
+        let message = self.message_1(&hash, psk, category);
+        let mut plain = vec![0u8];
+        plain.extend(message.bytes());
+        let sent = self.binary(&plain);
+        let [Sent::Json(reply)] = &sent[..] else {
+            panic!("expected Noise message 2 alone: {sent:?}")
+        };
+        let reply = reply.clone();
+        self.finish_rehandshake(&reply);
+    }
+
+    fn finish_rehandshake(&mut self, reply: &Value) {
+        self.finish(reply);
     }
 }

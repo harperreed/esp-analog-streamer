@@ -7,16 +7,19 @@
 //!
 //! One session is one admitted connection. connection.md's rules for several servers at once
 //! ("Multiple servers (server-initiated)") are not implemented: the firmware refuses a second
-//! connection while one is open, and no last-playback server is stored.
+//! connection while one is open, and no last-playback server is stored. The cost: a host on the
+//! network that completes the handshake, activates nothing and keeps answering pings holds the
+//! one slot, and a real server gets 503 until that host leaves. It gains no audio that way.
 
 use super::chunk;
-use super::crypto::{Crypto, Secret};
+use super::crypto::{wipe, Crypto, Secret};
 use super::messages::{
     self, Activate, Goodbye, HelloInfo, MessageError, PairAbort, Server, SourceCommand,
 };
 use super::noise::{Responder, Transport, TAG_LEN};
 use super::pairing::{self, PskCategory, Resolved, Store};
 use super::time_filter::Clock;
+use super::MAX_INBOUND_MESSAGE_BYTES;
 use esp_shazam_core::flac;
 
 /// connection.md, "Failure Handling": "Implementations SHOULD apply a timeout (e.g., 30 seconds)
@@ -33,6 +36,10 @@ pub const PAIRING_ATTEMPT_TIMEOUT_US: u64 = 120_000_000;
 pub const SILENCE_TIMEOUT_US: u64 = 75_000_000;
 /// Messages that may wait for the `server/activate` that ends a re-handshake.
 const MAX_HELD_MESSAGES: usize = 8;
+/// Re-handshakes a session may make to a PSK that is not a long-term one. Pairing needs two
+/// (to the pairing PSK, then to the new long-term PSK); each costs five scalar multiplications,
+/// so a peer with no credentials does not get an endless supply.
+const MAX_UNPAIRED_REHANDSHAKES: u8 = 8;
 
 /// messaging.md, "Binary Message ID Structure".
 const ID_JSON: u8 = 0;
@@ -134,6 +141,16 @@ struct Attempt {
     deadline_us: u64,
 }
 
+/// messaging.md, "Fragmentation": "maintain a single reassembly buffer along with the in-flight
+/// orig_type".
+enum Fragments {
+    None,
+    /// A message of a type this client does not implement: tracked, its data dropped.
+    Discarding,
+    /// A JSON message, joined up to the inbound message limit.
+    Json(Vec<u8>),
+}
+
 pub struct Session {
     store: Store,
     info: HelloInfo,
@@ -167,7 +184,8 @@ pub struct Session {
     /// The `signal` last sent in `client/state`; `None` when the source object is due.
     reported: Option<bool>,
     clock: Clock,
-    fragment_in_flight: bool,
+    fragments: Fragments,
+    unpaired_rehandshakes: u8,
 }
 
 impl Session {
@@ -206,7 +224,8 @@ impl Session {
             signal,
             reported: None,
             clock: Clock::new(),
-            fragment_in_flight: false,
+            fragments: Fragments::None,
+            unpaired_rehandshakes: 0,
         };
         if static_public.is_err() {
             session.close(actions);
@@ -347,41 +366,50 @@ impl Session {
         }
         self.step = Step::Closed;
         self.attempt = None;
-        self.held_messages.clear();
+        for mut json in self.held_messages.drain(..) {
+            wipe_text(&mut json);
+        }
+        self.fragments = Fragments::None;
         actions.push(Action::Close);
     }
 
     /// messaging.md, `client/goodbye`: "Sent by the client before gracefully closing the connection."
     fn goodbye(&mut self, c: &impl Crypto, reason: Goodbye, actions: &mut Vec<Action>) {
         if self.transport.is_some() {
-            self.seal_json(c, &messages::client_goodbye(reason), actions);
+            self.seal_json(c, messages::client_goodbye(reason), actions);
         }
         if !matches!(self.step, Step::Closed) {
             self.close(actions);
         }
     }
 
-    /// Seals a JSON message under the current keys. A failure closes the session.
-    fn seal_json(&mut self, c: &impl Crypto, json: &str, actions: &mut Vec<Action>) {
-        let Some(transport) = self.transport.as_mut() else {
-            return self.close(actions);
-        };
+    /// Seals a JSON message under the current keys and wipes the text, which may carry a new
+    /// long-term PSK. A failure closes the session.
+    fn seal_json(&mut self, c: &impl Crypto, mut json: String, actions: &mut Vec<Action>) {
         let mut message = Vec::with_capacity(1 + json.len() + TAG_LEN);
         message.push(ID_JSON);
         message.extend_from_slice(json.as_bytes());
-        match transport.seal(c, &mut message) {
-            Ok(tag) => {
+        wipe_text(&mut json);
+        let sealed = match self.transport.as_mut() {
+            Some(transport) => transport.seal(c, &mut message).ok(),
+            None => None,
+        };
+        match sealed {
+            Some(tag) => {
                 message.extend_from_slice(&tag);
                 actions.push(Action::SendBinary(message));
             }
-            Err(_) => self.close(actions),
+            None => {
+                wipe(&mut message);
+                self.close(actions);
+            }
         }
     }
 
     /// Sends an application message, or holds it while a re-handshake is in progress.
     fn send(&mut self, c: &impl Crypto, json: String, actions: &mut Vec<Action>) {
         if !self.held {
-            return self.seal_json(c, &json, actions);
+            return self.seal_json(c, json, actions);
         }
         if self.held_messages.len() >= MAX_HELD_MESSAGES {
             return self.close(actions);
@@ -513,10 +541,10 @@ impl Session {
             return self.close(actions);
         };
         if id == ID_FRAGMENT {
-            return self.on_fragment(body, actions);
+            return self.on_fragment(c, now_us, body, actions);
         }
         // "a non-fragment binary message received while a fragmented message is in flight".
-        if self.fragment_in_flight {
+        if !matches!(self.fragments, Fragments::None) {
             return self.close(actions);
         }
         if id == ID_JSON {
@@ -528,22 +556,52 @@ impl Session {
         }
     }
 
-    /// Tracks a fragmented message and drops its data: every message this client acts on fits
-    /// one Noise message many times over. messaging.md, "Fragmentation", lists the malformed
-    /// sequences that close the connection.
-    fn on_fragment(&mut self, body: &[u8], actions: &mut Vec<Action>) {
+    /// Joins a fragmented JSON message, up to the inbound message limit, and tracks and drops
+    /// one of any other type. messaging.md, "Fragmentation", lists the malformed sequences that
+    /// close the connection, and lets a receiver close when "the concatenated data received so
+    /// far exceeds a limit it chooses".
+    fn on_fragment(
+        &mut self,
+        c: &impl Crypto,
+        now_us: u64,
+        body: &[u8],
+        actions: &mut Vec<Action>,
+    ) {
         let Some((&flags, rest)) = body.split_first() else {
             return self.close(actions);
         };
         let first = flags & FRAGMENT_FIRST != 0;
+        let in_flight = !matches!(self.fragments, Fragments::None);
         let malformed = flags & FRAGMENT_RESERVED != 0
-            || first == self.fragment_in_flight
+            || first == in_flight
             || (first && matches!(rest.first(), None | Some(&ID_FRAGMENT)))
             || !matches!(self.step, Step::Active);
         if malformed {
             return self.close(actions);
         }
-        self.fragment_in_flight = flags & FRAGMENT_LAST == 0;
+        let data = match (first, rest.split_first()) {
+            (true, Some((&orig_type, data))) => {
+                self.fragments = if orig_type == ID_JSON {
+                    Fragments::Json(Vec::new())
+                } else {
+                    Fragments::Discarding
+                };
+                data
+            }
+            _ => rest,
+        };
+        if let Fragments::Json(joined) = &mut self.fragments {
+            if joined.len() + data.len() > MAX_INBOUND_MESSAGE_BYTES {
+                return self.close(actions);
+            }
+            joined.extend_from_slice(data);
+        }
+        if flags & FRAGMENT_LAST != 0 {
+            if let Fragments::Json(joined) = std::mem::replace(&mut self.fragments, Fragments::None)
+            {
+                self.on_json(c, now_us, &joined, actions);
+            }
+        }
     }
 
     fn on_json(&mut self, c: &impl Crypto, now_us: u64, json: &[u8], actions: &mut Vec<Action>) {
@@ -558,7 +616,7 @@ impl Session {
                 self.step = Step::AwaitActivate;
                 self.deadline_us = Some(now_us.saturating_add(PROVISIONAL_TIMEOUT_US));
                 let hello = messages::client_hello(&self.info, self.store.unpaired_access);
-                self.seal_json(c, &hello, actions);
+                self.seal_json(c, hello, actions);
             }
             (Step::AwaitActivate | Step::Active, Server::Activate(activate)) => {
                 self.on_activate(c, now_us, activate, actions);
@@ -673,7 +731,7 @@ impl Session {
         // new server/activate"; what waited goes out first, in order.
         if std::mem::take(&mut self.held) {
             for json in std::mem::take(&mut self.held_messages) {
-                self.seal_json(c, &json, actions);
+                self.seal_json(c, json, actions);
             }
             if matches!(self.step, Step::Closed) {
                 return;
@@ -715,6 +773,18 @@ impl Session {
         }
         if !method_ok {
             // "reply with pair/abort reason method_not_supported, leaving the connection open".
+            // The activation is not applied, but what the session already had is still held to
+            // the PSK now matched: after a re-handshake away from a pairing record, with
+            // unpaired access off, the role, 'playback' and the stream do not carry over.
+            let keeps = paired || unpaired_access;
+            self.playback &= keeps;
+            self.source_active &= keeps;
+            if !self.source_active || !self.playback {
+                self.stop_stream(c, actions);
+            }
+            if !self.source_active {
+                self.reported = None;
+            }
             return self.send(
                 c,
                 messages::pair_abort(PairAbort::MethodNotSupported),
@@ -794,7 +864,13 @@ impl Session {
         else {
             return self.close(actions);
         };
-        self.seal_json(c, &messages::noise_handshake(&message_2), actions);
+        if category != PskCategory::LongTerm {
+            self.unpaired_rehandshakes = self.unpaired_rehandshakes.saturating_add(1);
+            if self.unpaired_rehandshakes > MAX_UNPAIRED_REHANDSHAKES {
+                return self.close(actions);
+            }
+        }
+        self.seal_json(c, messages::noise_handshake(&message_2), actions);
         if matches!(self.step, Step::Closed) {
             return;
         }
@@ -804,7 +880,13 @@ impl Session {
         self.attempt = None;
         self.discard_pairing = false;
         self.held = true;
-        self.deadline_us = Some(now_us.saturating_add(HANDSHAKE_TIMEOUT_US));
+        // The `server/activate` that follows is due within the handshake timeout. Before the
+        // first activation the provisional deadline still stands: re-keying does not extend it.
+        let due = now_us.saturating_add(HANDSHAKE_TIMEOUT_US);
+        self.deadline_us = Some(match (&self.step, self.deadline_us) {
+            (Step::AwaitActivate, Some(provisional)) => provisional.min(due),
+            _ => due,
+        });
     }
 }
 
@@ -817,4 +899,10 @@ fn stream_start() -> String {
     let channels = u32::from(header[20] >> 1 & 0x07) + 1;
     let bit_depth = (u32::from(header[20] & 0x01) << 4 | u32::from(header[21]) >> 4) + 1;
     messages::client_stream_start(&header, channels, sample_rate, bit_depth)
+}
+
+/// Wipes a message's text before it is dropped.
+fn wipe_text(text: &mut String) {
+    let mut bytes = std::mem::take(text).into_bytes();
+    wipe(&mut bytes);
 }

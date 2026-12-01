@@ -7,7 +7,6 @@
 //! implement additionally other methods").
 
 use super::crypto::{ct_eq, wipe, Crypto, CryptoError, Secret};
-use esp_shazam_core::hex_text;
 
 /// connection.md: "Sentinel PSK = SHA-256("sendspin-sentinel-psk-v1")".
 pub const SENTINEL_LABEL: &[u8] = b"sendspin-sentinel-psk-v1";
@@ -213,17 +212,36 @@ impl Store {
             bytes.extend_from_slice(&record.server_id);
             bytes.extend_from_slice(record.psk.bytes());
         }
-        let text = hex_text::encode(&bytes);
+        // Encoded into a string of the final size, so no partial copy of a key is left behind
+        // in a buffer that grew.
+        let mut text = String::with_capacity(2 * bytes.len());
+        for &byte in &bytes {
+            for nibble in [byte >> 4, byte & 15] {
+                text.push(char::from(b"0123456789abcdef"[usize::from(nibble)]));
+            }
+        }
         wipe(&mut bytes);
         text
     }
 
     pub fn from_text(text: &str) -> Result<Self, InvalidText> {
-        if text.len() > MAX_TEXT_BYTES {
+        if text.len() > MAX_TEXT_BYTES || text.len() % 2 == 1 {
             return Err(InvalidText);
         }
-        let mut bytes = hex_text::decode(text).ok_or(InvalidText)?;
-        let store = Self::from_bytes(&bytes);
+        let mut bytes = Vec::with_capacity(text.len() / 2);
+        let mut valid = true;
+        for pair in text.as_bytes().chunks_exact(2) {
+            let digit = |digit: u8| char::from(digit).to_digit(16);
+            match (digit(pair[0]), digit(pair[1])) {
+                (Some(high), Some(low)) => bytes.push((high << 4 | low) as u8),
+                _ => valid = false,
+            }
+        }
+        let store = if valid {
+            Self::from_bytes(&bytes)
+        } else {
+            Err(InvalidText)
+        };
         wipe(&mut bytes);
         store
     }

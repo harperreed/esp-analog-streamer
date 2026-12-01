@@ -28,6 +28,9 @@ pub const MDNS_PROTOCOL: &str = "_tcp";
 /// The longest WebSocket message a session accepts from a server, and so the most it buffers.
 /// Every message this client acts on is under 1 KiB; messaging.md lets a receiver choose its limit.
 pub const MAX_INBOUND_MESSAGE_BYTES: usize = 4096;
+/// The receive buffer for [`ws::Receiver`]: the longest message, one frame header, and room for
+/// a full control frame (125 bytes and its header) to arrive between a message's fragments.
+pub const RECEIVE_BUFFER_BYTES: usize = MAX_INBOUND_MESSAGE_BYTES + 14 + 131;
 
 const STANDARD_ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

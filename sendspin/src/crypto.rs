@@ -41,9 +41,17 @@ pub trait Crypto {
     fn random(&self, out: &mut [u8]) -> Result<(), CryptoError>;
 }
 
-/// Thirty-two secret bytes: wiped when dropped, never printed.
-#[derive(Clone, PartialEq, Eq)]
+/// Thirty-two secret bytes: wiped when dropped, never printed, compared in constant time.
+#[derive(Clone)]
 pub struct Secret([u8; 32]);
+
+impl PartialEq for Secret {
+    fn eq(&self, other: &Self) -> bool {
+        ct_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Secret {}
 
 impl Secret {
     pub fn new(bytes: [u8; 32]) -> Self {
