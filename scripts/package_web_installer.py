@@ -741,6 +741,8 @@ def verify_release(directory, published=False):
     present = {str(path.relative_to(directory)) for path in directory.rglob('*') if path.is_file()}
     for name in sorted(set(listed) - present):
         raise Failure(f'{name}: listed in release.json but missing from {directory}')
+    if published and 'acceptance.json' not in present:
+        raise Failure(f'acceptance.json: a published version holds its acceptance receipt, {directory} does not')
     for name in sorted(present - set(listed) - {'release.json'} - ({'acceptance.json'} if published else set())):
         raise Failure(f'{name}: in {directory} but not listed in release.json')
     content = {}

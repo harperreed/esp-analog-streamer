@@ -738,6 +738,10 @@ class ActivateTests(Base):
         self.assertEqual(hashlib.sha256((root / entry['acceptance']['path']).read_bytes()).hexdigest(), entry['acceptance']['sha256'])
         pwi.verify_release(root / 'a1s/0.1.0', published=True)
         pwi.read_catalog(self.catalog)
+        with self.assertRaisesRegex(pwi.Failure, 'acceptance.json'):
+            pwi.verify_release(root / 'a1s/0.1.0')
+        with self.assertRaisesRegex(pwi.Failure, 'acceptance.json'):
+            pwi.verify_release(out, published=True)
 
     def test_activation_without_a_valid_acceptance_is_refused(self):
         out = self.distributable()
