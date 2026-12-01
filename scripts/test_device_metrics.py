@@ -41,9 +41,9 @@ def stage_snapshot():
 
 # The largest body the firmware can serve: every counter at its type's maximum, both slots
 # writing. core/tests/device_metrics.rs `maximal_response_fits` measures the firmware's own
-# serialization at 4383 bytes; this fixture carries the same fields and values except
+# serialization at 4696 bytes (the Sendspin family included); this fixture carries the same fields and values except
 # backlog_frames, which the validator's raw-minus-encoded rule pins to zero at the maximum.
-MEASURED_MAXIMAL_BODY_BYTES = 4383
+MEASURED_MAXIMAL_BODY_BYTES = 4696
 
 
 def maximal_snapshot():
@@ -391,7 +391,7 @@ class Transport(unittest.TestCase):
     def test_good_measured_and_maximum(self):
         # The cap is the firmware's MAX_BODY_BYTES (firmware/src/device_metrics.rs); the measured
         # maximal body sits inside it with room to spare.
-        self.assertEqual(dm.MAX_BODY_BYTES, 4608)
+        self.assertEqual(dm.MAX_BODY_BYTES, 5120)
         self.assertLessEqual(MEASURED_MAXIMAL_BODY_BYTES + 128, dm.MAX_BODY_BYTES)
         for mode in ['good', 'measured', 'maximum']:
             value = dm.fetch(self.serve(mode), .5)
