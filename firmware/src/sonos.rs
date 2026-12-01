@@ -972,7 +972,12 @@ mod device {
                     name: c"sonos",
                     core: esp_idf_svc::hal::cpu::Core::Core0,
                     priority: 2,
-                    stack_bytes: 16 * 1024,
+                    // Six board readings from 2026-10-07 to 2026-10-21 left 8,840 to 9,376 B
+                    // free of 16 KiB (docs/audit-evidence), and the 2026-11-29 audit records
+                    // 8,576 B, so the worker used at most 7,808 B.
+                    // It writes NVS, so its stack stays in internal RAM. Read the
+                    // `stack_free_min` log line after changing what runs here.
+                    stack_bytes: 12 * 1024,
                 }
                 .spawn(move || {
                     let launch = resources
