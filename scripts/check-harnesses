@@ -29,4 +29,5 @@ uv run --quiet --project "$repo" --locked python3 -m unittest discover -s script
 uv run --quiet --project "$repo" --locked python3 -m unittest discover -s scripts -p test_stream_soak_state_poll.py
 uv run --quiet --project "$repo" --locked python3 -m unittest discover -s scripts -p test_ota_push.py
 uv run --quiet --project "$repo" --locked python3 -m unittest discover -s scripts -p test_improv_serial.py
+uv run --quiet --project "$repo" --locked python3 -m unittest discover -s scripts -p test_package_web_installer.py
 exec uv run --quiet --project "$repo" --locked python3 -m unittest discover -s scripts -p test_harness_modules.py
