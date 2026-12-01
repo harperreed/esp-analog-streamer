@@ -1600,3 +1600,27 @@ Read from source and built; no board has run it (`docs/usb-setup.md`).
 - **`esp-shazam.local` is gone.** The product is Linecast (2026-11-30) and the name is `linecast-<station MAC>`; boards updated from earlier firmware change name on that update. The repository, crates and ELF keep `esp-shazam`. Scripts that default
   to the old name need HOST. A USB scan takes the radio off its channel for about 2.4 s, and a
   browser setup dialog scans every few seconds: expect stream gaps while one is open.
+
+## Public release packaging: six things the first candidate taught — 2026-11-30
+
+Measured on the workstation with real builds; no board has run a candidate (`docs/web-installer-release.md`).
+
+- **A merged image at offset 0 erases `nvs`.** `espflash save-image --merge` starts at 0 and fills
+  0x9000..0x20000 with 0xFF. The web manifest therefore lists four parts (bootloader, table,
+  blank otadata, app) and never the merged file. Do not "simplify" it to one part.
+- **Every USB install must write blank otadata.** The app goes to `ota_0`; stale metadata could
+  select `ota_1` or, on a factory board, be old app bytes (Kata 71b3). An over-the-air update
+  must never carry otadata.
+- **`espflash save-image` takes the app's minimum chip revision from `--bootloader`.** With the
+  IDF bootloader named, app header byte 14 is 3; without it, 0, and the appended SHA-256
+  differs. Publish the app cut from the merged image, so USB and OTA carry the same bytes.
+- **A personal `url.insteadOf` makes embuild re-clone ESP-IDF.** embuild compares
+  `git remote get-url` with the https URL. This workstation rewrites https://github.com/ to SSH,
+  so embuild deleted the packager's SDK copy and tried to clone it again; that failed without
+  an SSH agent. The packager builds with `GIT_CONFIG_GLOBAL=/dev/null`. Whether ordinary
+  checkout builds re-clone the same way is not measured.
+- **The interactive shell's PATH is not the repository's.** It has espflash 4.7.0 and cmake 4.5.1;
+  `mise.toml` pins 4.6.0 and 3.30.2. Load `mise env -s bash` first. The packager refuses an
+  espflash that is not the pinned one.
+- **An export has no Git history, so the app descriptor's version reads `1`.** Identify a
+  public image by its ELF SHA-256 and the Cargo version the board reports over Improv Serial.

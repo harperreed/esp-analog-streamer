@@ -1,0 +1,698 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "linecast-release-documents",
+  "title": "Linecast release documents",
+  "description": "Documents that scripts/package-web-installer writes and checks. See docs/web-installer-release.md.",
+  "$defs": {
+    "path": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$",
+      "description": "A relative path of plain names. No URL, no leading slash, no '..' and no hidden names."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "artifact": {
+      "description": "One published file. flash_offset is present for files written to flash.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "role",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "role": {
+          "enum": [
+            "bootloader",
+            "partition-table",
+            "ota-metadata",
+            "app",
+            "full-image",
+            "manifest",
+            "source",
+            "license",
+            "notice",
+            "dependency-inventory"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "flash_offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "release": {
+      "description": "release.json: one board's unpublished candidate or published version. Paths are relative to the file's directory.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "product",
+        "version",
+        "board",
+        "board_name",
+        "chip_family",
+        "source_revision",
+        "created",
+        "firmware",
+        "flash",
+        "partitions",
+        "artifacts",
+        "install",
+        "manual_full_image",
+        "update",
+        "public_config",
+        "release_notes",
+        "tools",
+        "distribution"
+      ],
+      "properties": {
+        "schema": {
+          "const": "linecast-release/1"
+        },
+        "product": {
+          "const": "Linecast"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$",
+          "maxLength": 32
+        },
+        "board": {
+          "enum": [
+            "a1s"
+          ]
+        },
+        "board_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "chip_family": {
+          "enum": [
+            "ESP32"
+          ]
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "created": {
+          "type": "string",
+          "minLength": 1
+        },
+        "firmware": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "project",
+            "app_version",
+            "idf_version",
+            "elf_sha256",
+            "app_bytes",
+            "slot_bytes",
+            "slot_used_percent"
+          ],
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "app_version": {
+              "type": "string"
+            },
+            "idf_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "elf_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "app_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "slot_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "slot_used_percent": {
+              "type": "number"
+            }
+          }
+        },
+        "flash": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "frequency",
+            "size_bytes"
+          ],
+          "properties": {
+            "mode": {
+              "enum": [
+                "dio"
+              ]
+            },
+            "frequency": {
+              "enum": [
+                "80m"
+              ]
+            },
+            "size_bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "partitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "type",
+              "subtype",
+              "offset",
+              "size"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "subtype": {
+                "type": "string",
+                "minLength": 1
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/artifact"
+          }
+        },
+        "install": {
+          "description": "What ESP Web Tools writes from manifest.json when the person does not choose to erase the whole flash.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "manifest",
+            "new_install_prompt_erase",
+            "parts",
+            "writes",
+            "preserves",
+            "initialises_ota_metadata"
+          ],
+          "properties": {
+            "manifest": {
+              "$ref": "#/$defs/path"
+            },
+            "new_install_prompt_erase": {
+              "type": "boolean"
+            },
+            "parts": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "offset"
+                ],
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/path"
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "writes": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "Half-open byte ranges [start, end) of flash, in whole 4096-byte sectors."
+            },
+            "preserves": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "initialises_ota_metadata": {
+              "const": true
+            }
+          }
+        },
+        "manual_full_image": {
+          "description": "One file for esptool or espflash at offset 0. It overwrites the settings partitions with blank bytes.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "offset",
+            "writes",
+            "erases_saved_settings"
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "offset": {
+              "const": 0
+            },
+            "writes": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "Half-open byte ranges [start, end) of flash, in whole 4096-byte sectors."
+            },
+            "erases_saved_settings": {
+              "const": true
+            }
+          }
+        },
+        "update": {
+          "description": "The image the board accepts at POST /api/ota. The board writes it to its inactive slot and updates its own metadata.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "writes_ota_metadata",
+            "how"
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "writes_ota_metadata": {
+              "const": false
+            },
+            "how": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "public_config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256",
+            "values"
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "values": {
+              "type": "object"
+            }
+          }
+        },
+        "release_notes": {
+          "type": "object",
+          "required": [
+            "song_recognition"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "distribution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "distributable",
+            "requirements",
+            "decisions"
+          ],
+          "properties": {
+            "distributable": {
+              "type": "boolean"
+            },
+            "requirements": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "kind",
+                  "text",
+                  "source",
+                  "status",
+                  "detail"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "enum": [
+                      "mechanical",
+                      "decision"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "enum": [
+                      "met",
+                      "open"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "decisions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/decision"
+              }
+            }
+          }
+        }
+      }
+    },
+    "catalog": {
+      "description": "catalog.json: the one release the page may install per board. Paths are relative to the catalog. A board that is absent has no installable release.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "product",
+        "boards"
+      ],
+      "properties": {
+        "schema": {
+          "const": "linecast-catalog/1"
+        },
+        "product": {
+          "const": "Linecast"
+        },
+        "boards": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "a1s": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status",
+                "version",
+                "source_revision",
+                "chip_family",
+                "manifest",
+                "release",
+                "release_sha256",
+                "artifacts",
+                "acceptance"
+              ],
+              "properties": {
+                "status": {
+                  "const": "available"
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$",
+                  "maxLength": 32
+                },
+                "source_revision": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                "chip_family": {
+                  "enum": [
+                    "ESP32"
+                  ]
+                },
+                "manifest": {
+                  "$ref": "#/$defs/path"
+                },
+                "release": {
+                  "$ref": "#/$defs/path"
+                },
+                "release_sha256": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "artifacts": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/artifact"
+                  }
+                },
+                "acceptance": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path",
+                    "sha256",
+                    "accepted_by",
+                    "date",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "path": {
+                      "$ref": "#/$defs/path"
+                    },
+                    "sha256": {
+                      "$ref": "#/$defs/sha256"
+                    },
+                    "accepted_by": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "date": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "$ref": "#/$defs/path"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "acceptance": {
+      "description": "The hardware acceptance receipt for the exact bytes of one release.json. Task 7's scripts/web-install-check writes it. Evidence paths are repository paths. Required check ids: browser_install, ota_metadata_initialised, wifi_provisioned, wrong_password_recoverable, power_cycle_rejoin, settings_preserved, audio_stream.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "board",
+        "version",
+        "source_revision",
+        "release_sha256",
+        "installed_elf_sha256",
+        "verdict",
+        "accepted_by",
+        "date",
+        "checks"
+      ],
+      "properties": {
+        "schema": {
+          "const": "linecast-acceptance/1"
+        },
+        "board": {
+          "enum": [
+            "a1s"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$",
+          "maxLength": 32
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "release_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "installed_elf_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "verdict": {
+          "enum": [
+            "accepted",
+            "rejected"
+          ]
+        },
+        "accepted_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "verdict",
+              "evidence"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "verdict": {
+                "enum": [
+                  "pass",
+                  "fail"
+                ]
+              },
+              "evidence": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          }
+        }
+      }
+    },
+    "decisions": {
+      "description": "installer/releases/distribution-decisions.json, read from the release revision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "decisions"
+      ],
+      "properties": {
+        "schema": {
+          "const": "linecast-distribution-decisions/1"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/decision"
+          }
+        }
+      }
+    },
+    "decision": {
+      "description": "A person's recorded decision that one distribution requirement is satisfied. reference is a repository path.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requirement",
+        "decision",
+        "decided_by",
+        "date",
+        "reference"
+      ],
+      "properties": {
+        "requirement": {
+          "enum": [
+            "relink-recipient-rebuild",
+            "license-compatibility",
+            "sdk-and-dependency-sources",
+            "source-bundle-contents",
+            "build-machine-paths"
+          ]
+        },
+        "decision": {
+          "const": "accepted"
+        },
+        "decided_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "reference": {
+          "$ref": "#/$defs/path"
+        }
+      }
+    }
+  }
+}

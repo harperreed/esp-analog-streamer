@@ -72,6 +72,20 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual((run / 'applicability.tsv').read_text(), 'branch\tapplicable\n')
                 self.assertEqual((run / 'run.status').read_text(), 'complete\n')
 
+    def test_installer_release_inputs_are_in_the_config_inventory(self):
+        (self.root / 'firmware').mkdir()
+        (self.root / 'firmware/cfg.public.toml').write_text('[esp-shazam-firmware]\n')
+        self.git('add', 'firmware/cfg.public.toml')
+        self.git('commit', '-qm', 'public config')
+        result = self.run_shell('check_init host && check_finalize')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = dict(line.split('\t', 1) for line in (self.run_dir() / 'start.config').read_text().splitlines())
+        self.assertTrue(rows['firmware/cfg.public.toml'].startswith('present\t'))
+        for path in ['firmware/partitions.csv', 'firmware/sdkconfig.defaults', 'installer/releases/schema.json',
+                     'installer/releases/distribution-decisions.json', 'scripts/package_web_installer.py']:
+            self.assertEqual(rows[path], 'absent\t-', path)
+        self.assertNotIn('firmware/cfg.toml', rows, 'the private config is never hashed into a receipt')
+
     def test_firmware_requires_workspace_before_activation(self):
         result = subprocess.run([str(self.install_check()), '--firmware'], text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)

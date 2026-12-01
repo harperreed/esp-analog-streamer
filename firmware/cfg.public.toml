@@ -1,0 +1,24 @@
+# The build settings of every public Linecast image. scripts/package-web-installer copies this file to
+# firmware/cfg.toml inside a clean export of the release revision; it never reads a workstation's cfg.toml.
+# Every setting in firmware/src/config.rs must appear here, so release.json states each effective value.
+# Values must not contain " or \ (a toml-cfg limit).
+[esp-shazam-firmware]
+# Empty: the image carries no update token. The person chooses over USB whether the board takes updates
+# over the air, and a board that says yes makes its own token (docs/usb-setup.md).
+ota_token = ""
+pga_gain = 0
+shazam_enabled = false
+quiet_threshold_dbfs = -60.0
+search_interval_secs = 8
+slow_search_interval_secs = 30
+recheck_interval_secs = 30
+clear_after_misses = 3
+clear_after_quiet_secs = 60
+rate_limit_backoff_secs = 300
+
+# Copied into release.json as its release notes. The firmware build ignores this table.
+[release-notes]
+song_recognition = "Off in this image. With it on, the app fills 94 percent of its flash slot and the board's internal RAM is not yet enough for a lookup while someone listens."
+updates = "The image holds no update token. The person chooses at the first install, over USB, whether the board accepts updates over the air."
+wifi = "The image holds no Wi-Fi settings. They arrive over USB and stay on the board. 2.4 GHz, open or WPA2-Personal networks."
+mp3 = "MP3 output is experimental: no psychoacoustic model, and a fixed 48 kHz stereo 320 kbps format."
