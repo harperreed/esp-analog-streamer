@@ -8,6 +8,10 @@
 
 ## Now
 
+- **First board run, 2026-12-01 (office board, real aiosendspin 11.0.0 server from the workstation):** all six interop checks pass for 60 s; about 10 KB of internal RAM while on; 3.6 KB of the 8 KB stack free. Evidence: `docs/audit-evidence/2026-12-01/sendspin-source.md`. `scripts/check` passed 28 of 28 on 11c6e84.
+- **Seen in practice:** an unknown Sendspin server on the office network took the single session slot within six seconds of switch-on. The slot arbitration in Task 4 matters sooner than planned.
+- **Next:** Task 3 on the second board with Doctor Biz and his Music Assistant server.
+
 - **Tasks 1 and 2 are written, built and tested on the host (2026-12-01). No board has run any of it.** Branch `feat/sendspin-source`, not pushed.
 - **Next: Task 3**, the first hardware test. It needs Doctor Biz: the second board and his Music Assistant. The steps are under Task 3.
 - **Where the code is.** The protocol is its own crate, `sendspin/` (not `core/src/sendspin/` as first planned: see "Flash"). The firmware side is `firmware/src/sendspin.rs` and `sendspin_crypto.rs`. The pages got a "Music Assistant" section each; `GET`/`POST /api/sendspin` drive it; `/api/metrics` has a `sendspin` member.
