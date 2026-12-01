@@ -3,12 +3,12 @@
 :root {
   color-scheme: light dark;
   --wall: #ecede6; --panel: #f8f8f3; --ink: #16201b; --ink-2: #47534d; --rule: #c6cabf;
-  --green: #1e4b3a; --red: #c3271d; --amber: #e5a01a; --off: #7b857f; --on-plate: #fbfbf6;
-  --display: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  --green: #1e4b3a; --red: #c3271d; --amber: #e5a01a; --off: #7b857f; --on-plate: #fbfbf6; --focus: #16201b;
+  --display: "Barlow Condensed", "DIN Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
   --ease: cubic-bezier(.16, 1, .3, 1);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --wall: #111714; --panel: #19211d; --ink: #e8ebe3; --ink-2: #a7b1aa; --rule: #2f3a34; --green: #24604a; --off: #6c7770; }
+  :root { --wall: #111714; --panel: #19211d; --ink: #e8ebe3; --ink-2: #a7b1aa; --rule: #2f3a34; --green: #24604a; --off: #6c7770; --focus: #e5a01a; }
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
@@ -16,7 +16,8 @@
 body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--wall); color: var(--ink); font-variant-numeric: tabular-nums; accent-color: var(--green); }
 a { color: inherit; text-underline-offset: .18em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The bar is the same on every page: the name, then the three pages. */
 .bar { background: #16201b; color: #fbfbf6; }
@@ -38,25 +39,30 @@ p { margin: .5rem 0; max-width: 68ch; }
 code { font: .9em ui-monospace, monospace; }
 
 /* The sign: one flat plate whose colour is the answer. Green stands by, red is on air, amber needs attention. */
-.sign { background: var(--green); color: var(--on-plate); border-radius: 6px; padding: 1.1rem 1.25rem 1rem; box-shadow: inset 0 0 0 3px #fbfbf62e; transition: background-color .6s var(--ease); display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: end; }
-.sign.live { background: var(--red); }
-.sign.fault { background: var(--amber); color: #16201b; box-shadow: inset 0 0 0 3px #16201b2e; }
-.sign-word { font: 700 clamp(3rem, 15vw, 5.5rem)/.9 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.sign { background: var(--green); color: var(--on-plate); border-radius: 6px; padding: 1.4rem 1.6rem 1.25rem; box-shadow: inset 0 0 0 5px var(--green), inset 0 0 0 7px #fbfbf6cc; transition: background-color .6s var(--ease); display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: end; }
+.sign.live { background: var(--red); box-shadow: inset 0 0 0 5px var(--red), inset 0 0 0 7px #fbfbf6cc; }
+.bar :focus-visible, .sign :focus-visible { outline-color: #fbfbf6; }
+.sign.fault { background: var(--amber); color: #16201b; box-shadow: inset 0 0 0 5px var(--amber), inset 0 0 0 7px #16201bcc; }
+.sign-word { font: 700 clamp(3rem, 15vw, 8rem)/.9 var(--display); letter-spacing: .03em; text-transform: uppercase; }
 .sign-level { font: 600 clamp(1.6rem, 7vw, 2.5rem)/1 var(--display); text-align: right; white-space: nowrap; }
 .sign-level small { font-size: .95rem; letter-spacing: .08em; opacity: .85; }
 .sign svg { grid-column: 1 / -1; width: 100%; height: 3.25rem; margin-top: .75rem; display: block; overflow: visible; }
 .sign polyline { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .sign line { stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; opacity: .6; }
-.sign p { grid-column: 1 / -1; margin: .5rem 0 0; font-size: .9rem; opacity: .92; }
+.axis { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; font-size: .78rem; opacity: .9; white-space: nowrap; }
+.sign p { grid-column: 1 / -1; margin: .6rem 0 0; font-size: .95rem; font-weight: 600; }
 /* On a phone the word takes the full width and the level sits under it. */
 @media (max-width: 30rem) { .sign { grid-template-columns: minmax(0, 1fr); } .sign-word { font-size: clamp(2.5rem, 13.5vw, 3.5rem); } .sign-level { text-align: left; margin-top: .35rem; } }
-.sign.small { display: block; padding: .9rem 1.25rem; }
+.sign.small { display: block; padding: 1.2rem 1.6rem; margin-top: .5rem; }
 .sign.small .sign-word { font-size: clamp(2rem, 9vw, 3rem); }
 
 /* The signal path: one strip, three stages, each with a lamp. */
 .path { display: grid; grid-template-columns: repeat(3, 1fr); margin: .75rem 0 0; padding: 0; list-style: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
 .path li { padding: .75rem .9rem .8rem; min-width: 0; }
 .path li + li { border-left: 1px solid var(--rule); }
+.path b::after { content: ""; flex: 1; height: 2px; background: var(--rule); margin-right: -.9rem; transition: background-color .6s var(--ease); }
+.path li:last-child b::after { display: none; }
+.path .live b::after { background: var(--red); }
 .path b { display: flex; align-items: center; gap: .45rem; font: 700 .95rem/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
 .path b::before { content: ""; width: .7rem; height: .7rem; background: var(--off); border-radius: 2px; flex: none; transition: background-color .6s var(--ease); }
 .path .live b::before { background: var(--red); }
@@ -88,9 +94,11 @@ audio { width: 100%; margin-top: .25rem; }
 .title { font-size: 1.3rem; font-weight: 700; line-height: 1.2; }
 ol { padding: 0; margin: 0; list-style: none; }
 ol li { padding: .45rem 0; border-top: 1px solid var(--rule); }
+#system-listeners li { font-size: .92rem; }
+.controls.quiet button { font-size: .92rem; min-height: 2.4rem; padding: .4rem .7rem; border-width: 1px; }
 
 /* System facts: every counter, in columns, nothing hidden. */
-.facts { display: grid; grid-template-columns: minmax(7rem, max-content) 1fr; margin: 0; border-top: 1px solid var(--rule); }
+.facts { display: grid; grid-template-columns: 9.5rem 1fr; margin: 0; border-top: 1px solid var(--rule); }
 .facts dt, .facts dd { padding: .4rem 0; border-bottom: 1px solid var(--rule); margin: 0; font-size: .92rem; }
 .facts dt { color: var(--ink-2); padding-right: 1rem; }
 .facts dd { overflow-wrap: anywhere; }

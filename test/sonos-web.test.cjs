@@ -266,12 +266,15 @@ test('the status line reports audio from the meter and hides history while recog
   const state = { state: 'quiet', shazam_enabled: false, level_dbfs: -23.4, audio_present: true, rate_limited_until: null, now: null, history: [] };
   p.sandbox.fetch = async () => ({ json: async () => state });
   await p.sandbox.refresh();
-  assert.equal(p.get('status').textContent, 'audio playing · recognition off · -23.4 dBFS');
+  assert.equal(p.get('status').textContent, 'Song recognition is off.');
+  assert.equal(p.get('sign-word').textContent, 'On air');
+  assert.equal(p.get('sign-level').textContent, '\u221223.4');
   assert.equal(p.get('history-section').hidden, true);
   assert.equal(p.get('idle').hidden, true);
   state.audio_present = false; state.level_dbfs = -75; state.shazam_enabled = true;
   await p.sandbox.refresh();
-  assert.equal(p.get('status').textContent, 'quiet · quiet · -75.0 dBFS');
+  assert.equal(p.get('status').textContent, 'Song recognition: quiet');
+  assert.equal(p.get('sign-word').textContent, 'Standing by');
   assert.equal(p.get('history-section').hidden, false);
 });
 

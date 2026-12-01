@@ -18,12 +18,16 @@ function trace(level, threshold) {
   $('trace')?.setAttribute?.('points', points);
   for (const edge of ['y1', 'y2']) $('trace-floor')?.setAttribute?.(edge, y(threshold));
 }
+// Levels read with a true minus sign.
+const db = (level) => level.toFixed(1).replace('-', '\u2212');
 let streamFormat = '';
 let streamHealth = null;
+let lineLive = false;
 // The stream stage needs two facts: the format from /api/sonos and the encoder's state from /api/health.
 function renderStream() {
   const bad = streamHealth && (streamHealth.mode !== 'normal' || streamHealth.capture !== 'ok' || streamHealth.encoder !== 'healthy');
-  stage('stream', bad ? 'fault' : streamHealth ? 'ready' : '', streamFormat || '–',
+  // The stream carries audio whenever the input does and the encoder is healthy, with or without a listener.
+  stage('stream', bad ? 'fault' : !streamHealth ? '' : lineLive ? 'live' : 'ready', streamFormat || '–',
     bad ? (streamHealth.mode !== 'normal' ? `${streamHealth.mode} mode: see System` : 'not healthy: see System') : 'port 8000, any player');
 }
 let sonosSnapshot = null;
@@ -335,18 +339,19 @@ const https = (u) => typeof u === 'string' && /^https:\/\//.test(u);
 async function refresh() {
   try {
     const s = await (await fetch('/api/state', { cache: 'no-store', signal: AbortSignal.timeout(2500) })).json();
-    const paused = s.rate_limited_until ? ` · paused until ${s.rate_limited_until}` : '';
-    // A board built without Shazam runs no listen policy: its state and "Nothing playing." would mislead.
+    const paused = s.rate_limited_until ? `, paused until ${s.rate_limited_until}` : '';
+    // A board built without Shazam runs no listen policy: its state and the idle line would mislead.
     const off = s.shazam_enabled === false;
-    // The meter speaks for itself: audio against the quiet threshold, whether or not recognition runs.
-    const audio = s.audio_present ? 'audio playing' : 'quiet';
-    const label = off ? `${audio} · recognition off` : `${audio} · ${s.state.replace('_', ' ')}`;
-    $('status').textContent = `${label} · ${s.level_dbfs.toFixed(1)} dBFS${paused}`;
-    set('sign', 'className', s.audio_present ? 'sign live' : 'sign');
-    set('sign-word', 'textContent', s.audio_present ? 'On air' : 'Standing by');
-    set('sign-level', 'textContent', s.level_dbfs.toFixed(1));
+    // The sign says whether audio is arriving and how loud; this line only adds what recognition is doing.
+    $('status').textContent = off ? 'Song recognition is off.' : `Song recognition: ${s.state.replaceAll('_', ' ')}${paused}`;
+    lineLive = Boolean(s.audio_present);
+    set('sign', 'className', lineLive ? 'sign live' : 'sign');
+    set('sign-word', 'textContent', lineLive ? 'On air' : 'Standing by');
+    set('sign-level', 'textContent', db(s.level_dbfs));
     trace(s.level_dbfs, s.quiet_threshold_dbfs);
-    stage('in', s.audio_present ? 'live' : 'ready', s.audio_present ? 'Audio' : 'Quiet', `quiet is below ${s.quiet_threshold_dbfs} dBFS`);
+    set('trace-note', 'textContent', `dashed: quiet below ${db(s.quiet_threshold_dbfs ?? -60).replace('.0', '')} dBFS`);
+    stage('in', lineLive ? 'live' : 'ready', lineLive ? 'Audio' : 'Quiet', 'the 3.5 mm jack');
+    renderStream();
     const n = s.now;
     $('now').hidden = !n;
     $('idle').hidden = Boolean(n) || off;
@@ -369,6 +374,7 @@ async function refresh() {
     $('status').textContent = 'board unreachable, retrying…';
     set('sign', 'className', 'sign fault');
     set('sign-word', 'textContent', 'No answer');
+    lineLive = false;
     stage('in', 'fault', '–', 'board unreachable');
   }
 }
