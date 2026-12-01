@@ -74,9 +74,11 @@ fn generation(credentials: &Credentials) -> Option<u32> {
     credentials.password().get(..10)?.parse().ok()
 }
 
-/// A checksum of every namespace, key and type outside the test namespace.
+/// A checksum of every namespace, key and type outside the test namespace. The entries are
+/// sorted first: NVS lists them in flash order, and its page reclaim moves entries that this
+/// check never wrote, so the listing order changes while the settings do not.
 fn inventory() -> Result<u32> {
-    let mut hasher_input = Vec::new();
+    let mut entries: Vec<Vec<u8>> = Vec::new();
     let mut iterator: sys::nvs_iterator_t = std::ptr::null_mut();
     // SAFETY: the partition name is the NUL-terminated default; a null namespace lists all;
     // the iterator out-pointer is valid, and the iterator is released below.
@@ -95,10 +97,10 @@ fn inventory() -> Result<u32> {
             esp!(sys::nvs_entry_info(iterator, &mut info))?;
             let namespace = CStr::from_ptr(info.namespace_name.as_ptr());
             if namespace != NAMESPACE_C {
-                hasher_input.extend_from_slice(namespace.to_bytes_with_nul());
-                hasher_input
-                    .extend_from_slice(CStr::from_ptr(info.key.as_ptr()).to_bytes_with_nul());
-                hasher_input.extend_from_slice(&info.type_.to_le_bytes());
+                let mut entry = namespace.to_bytes_with_nul().to_vec();
+                entry.extend_from_slice(CStr::from_ptr(info.key.as_ptr()).to_bytes_with_nul());
+                entry.extend_from_slice(&info.type_.to_le_bytes());
+                entries.push(entry);
             }
             found = sys::nvs_entry_next(&mut iterator);
         }
@@ -109,6 +111,8 @@ fn inventory() -> Result<u32> {
         found == sys::ESP_ERR_NVS_NOT_FOUND,
         "listing NVS entries failed: {found}"
     );
+    entries.sort();
+    let hasher_input = entries.concat();
     // SAFETY: the buffer is readable for its length.
     Ok(unsafe { sys::esp_rom_crc32_le(0, hasher_input.as_ptr(), hasher_input.len() as u32) })
 }
