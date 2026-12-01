@@ -282,7 +282,7 @@ test('the system page renders firmware, slots, memory, capture, listeners and ne
   const p = page('system');
   const metrics = {
     build_elf_sha256: '9f0c4899a33fa045' + 'a'.repeat(48), boot_token: '8dabe006' + 'b'.repeat(24), served_device_us: 3_725_000_000,
-    settings: { active_format: 'mp3', recognition_enabled: false }, http_stack_free_bytes: 5120,
+    settings: { active_format: 'mp3', recognition_enabled: false }, main_stack_free_bytes: 9000, recognizer_stack_free_bytes: 20480, http_stack_free_bytes: 5120,
     capture: { read_frames: 12345678, queue_overflows: 8, software_dropped_frames: 0, read_errors: 0, restarts: 0, discontinuities: 0,
       internal_free: 24231, internal_largest: 22528, internal_min_sum: 20000, psram_free: 2728872, psram_largest: 2359296 },
     encoder: { encoded_frames: 416, resets: 0, encode_max_us: 30805 },
@@ -300,7 +300,7 @@ test('the system page renders firmware, slots, memory, capture, listeners and ne
   assert.equal(p.get('system-gain').textContent, '24 dB (0 to 24 in 3 dB steps)');
   assert.equal(p.get('system-format').textContent, 'MP3, recognition off');
   assert.equal(p.get('system-internal').textContent, '23.7 KB free, largest block 22.0 KB, window low 19.5 KB');
-  assert.equal(p.get('system-stacks').textContent, 'http 5120 B · metrics 1832 B · listener 1964 B');
+  assert.equal(p.get('system-stacks').textContent, 'main 9000 B · recognizer 20480 B · http 5120 B · metrics 1832 B · listener 1964 B');
   assert.equal(p.get('system-faults').textContent, '8 queue overflows · 0 dropped · 0 read errors · 0 restarts · 0 discontinuities');
   assert.equal(p.get('system-encoder').textContent, '416 frames this window · 0 resets · worst block 30.8 ms');
   assert.equal(p.get('system-listeners').children.length, 2);
@@ -312,6 +312,17 @@ test('the system page renders firmware, slots, memory, capture, listeners and ne
   p.sandbox.renderSystem({}, null, null);
   assert.equal(p.get('system-slot').textContent, '?');
   assert.equal(p.get('system-stacks').textContent, 'not reported yet');
+});
+
+test('the system page adds what the last lookup left of internal RAM once one has run', () => {
+  const p = page('system');
+  const metrics = { capture: { internal_free: 24231, internal_largest: 22528, internal_min_sum: 20000 },
+    recognizer_lookups: 3, recognizer_internal_low_bytes: 30720, recognizer_internal_largest_bytes: 28672 };
+  p.sandbox.renderSystem(metrics, null, null);
+  assert.equal(p.get('system-internal').textContent,
+    '23.7 KB free, largest block 22.0 KB, window low 19.5 KB; 3 lookups, the last left a low of 30.0 KB and a largest block of 28.0 KB');
+  p.sandbox.renderSystem({ ...metrics, recognizer_lookups: null }, null, null);
+  assert.equal(p.get('system-internal').textContent, '23.7 KB free, largest block 22.0 KB, window low 19.5 KB');
 });
 
 const health = (overrides = {}) => ({ mode: 'normal', boot_count: 7, consecutive_failures: 0, last_reset: 'software',

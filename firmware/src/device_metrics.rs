@@ -314,12 +314,25 @@ pub(crate) struct NetworkMetadata {
     pub connected: bool,
     pub disconnects: u32,
 }
+/// Each task's lowest free stack since it started, in bytes, and what the recognizer's lookups
+/// leave of internal RAM (`lookup_memory::Report`). `None` until that task reports: the
+/// recognizer reports only when recognition is on, and its lookup fields after the first lookup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct StackFree {
+    pub http_stack_free_bytes: Option<u32>,
+    pub main_stack_free_bytes: Option<u32>,
+    pub recognizer_stack_free_bytes: Option<u32>,
+    pub recognizer_lookups: Option<u32>,
+    pub recognizer_internal_low_bytes: Option<u32>,
+    pub recognizer_internal_largest_bytes: Option<u32>,
+}
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 struct Response<'a> {
     listeners: [crate::listener_observation::Observation; 2],
     schema_version: u8,
     served_device_us: u64,
-    http_stack_free_bytes: Option<u32>,
+    #[serde(flatten)]
+    stacks: StackFree,
     boot_token: Option<Hex<16>>,
     build_elf_sha256: Option<Hex<32>>,
     settings: Option<Settings>,
@@ -329,8 +342,9 @@ struct Response<'a> {
 }
 const _: () = assert!(std::mem::size_of::<Response>() <= 768);
 // The maximal response (every counter at its type's maximum, both slots writing) serializes to
-// 4383 bytes; `maximal_response_fits` in core/tests/device_metrics.rs measures it.
-pub(crate) const MAX_BODY_BYTES: usize = 4608;
+// 4581 bytes; `maximal_response_fits` in core/tests/device_metrics.rs measures it. The host
+// reader's cap must match: MAX_BODY_BYTES in scripts/device_metrics.py.
+pub(crate) const MAX_BODY_BYTES: usize = 4736;
 #[derive(Debug)]
 pub(crate) enum ResponseError {
     Unavailable(Unavailable),
@@ -356,7 +370,7 @@ pub(crate) fn prepare_response(
     identity: Option<Identity>,
     settings: Option<Settings>,
     network: Option<NetworkMetadata>,
-    http_stack_free_bytes: Option<u32>,
+    stacks: StackFree,
     sample_listeners: impl FnOnce() -> [crate::listener_observation::Observation; 2],
 ) -> Result<Vec<u8>, ResponseError> {
     let snapshot = cache.snapshot().map_err(ResponseError::Unavailable)?;
@@ -372,7 +386,7 @@ pub(crate) fn prepare_response(
             listeners,
             schema_version: 1,
             served_device_us,
-            http_stack_free_bytes,
+            stacks,
             boot_token: identity.map(|identity| identity.boot_token),
             build_elf_sha256: identity.and_then(|identity| identity.build_elf_sha256),
             settings,
@@ -588,7 +602,7 @@ mod tests {
                     None,
                     None,
                     None,
-                    None,
+                    StackFree::default(),
                     || panic!("listener sampling must not run under a held cache guard")
                 ),
                 Err(ResponseError::Unavailable(Unavailable::Contended))
@@ -714,7 +728,7 @@ mod tests {
                     None,
                     None,
                     None,
-                    None,
+                    StackFree::default(),
                     || [crate::listener_observation::Observation::default(); 2],
                 );
                 let (status, body) = match prepared {

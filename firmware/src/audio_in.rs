@@ -837,6 +837,9 @@ fn log_capture(
             sys::heap_caps_get_minimum_free_size(external),
         )
     };
+    if CONFIG.shazam_enabled {
+        crate::lookup_memory::LOOKUPS.window_closed(internal_min_sum);
+    }
     let start_free = *window_start_free;
     let current_runtime = capture_runtime();
     let (runtime_window_us, task_runtime_us, runtime_valid) =

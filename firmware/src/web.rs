@@ -218,16 +218,25 @@ mod device {
             // Metadata guards have ended. NULL measures this HTTP owner in bytes.
             // This historical watermark precedes this response write; later requests
             // include earlier writes, rather than predicting the current peak.
-            let http_stack_free_bytes = Some(unsafe {
-                esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut())
-            });
+            let lookups = crate::lookup_memory::LOOKUPS.report();
+            let stacks = crate::device_metrics::StackFree {
+                http_stack_free_bytes: Some(unsafe {
+                    esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut())
+                }),
+                main_stack_free_bytes: crate::task_stacks::main_free_bytes(),
+                recognizer_stack_free_bytes: crate::task_stacks::recognizer_free_bytes(),
+                recognizer_lookups: lookups.map(|report| report.lookups),
+                recognizer_internal_low_bytes: lookups.map(|report| report.internal_low_bytes),
+                recognizer_internal_largest_bytes: lookups
+                    .map(|report| report.internal_largest_bytes),
+            };
             let prepared = crate::device_metrics::prepare_response(
                 &crate::device_metrics::CACHE,
                 || unsafe { esp_idf_svc::sys::esp_timer_get_time() } as u64,
                 crate::device_metrics_identity::IDENTITY.get().copied(),
                 settings,
                 network,
-                http_stack_free_bytes,
+                stacks,
                 || {
                     crate::listener_observation::REGISTRY
                         .sample(|| unsafe { esp_idf_svc::sys::esp_timer_get_time() } as u64)

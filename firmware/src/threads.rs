@@ -1,4 +1,4 @@
-// ABOUTME: Spawns a std thread with a FreeRTOS task name, priority, core and stack size.
+// ABOUTME: Spawns a std thread with a FreeRTOS task name, priority, core, stack size and stack memory.
 // ABOUTME: ESP-IDF takes the first three from the spawning thread's pthread config, which this sets for the spawn and then resets.
 
 #[cfg(target_os = "espidf")]
@@ -9,9 +9,10 @@ use anyhow::Result;
 #[cfg(target_os = "espidf")]
 use esp_idf_svc::hal::cpu::Core;
 #[cfg(target_os = "espidf")]
-use esp_idf_svc::hal::task::thread::ThreadSpawnConfiguration;
+use esp_idf_svc::hal::task::thread::{MallocCap, ThreadSpawnConfiguration};
 
-/// Where a thread runs, at what priority, and how big its stack is. Stacks come out of internal RAM.
+/// Where a thread runs, at what priority, and how big its stack is. `spawn` takes the stack from
+/// internal RAM; `spawn_with_psram_stack` is the one exception.
 #[derive(Clone, Copy)]
 #[cfg(target_os = "espidf")]
 pub struct ThreadSpec {
@@ -26,11 +27,44 @@ pub struct ThreadSpec {
 impl ThreadSpec {
     /// Runs `f` on a new thread as specified.
     pub fn spawn(self, f: impl FnOnce() + Send + 'static) -> Result<()> {
+        self.spawn_configured(ThreadSpawnConfiguration::default(), f)
+    }
+
+    /// Runs `f` on a new thread whose stack is in PSRAM, and fails if PSRAM cannot hold it.
+    ///
+    /// PSRAM is unreachable while the flash cache is off, so `f` must never start a flash
+    /// operation: no NVS read or write, no OTA, no partition access, on any path. ESP-IDF
+    /// asserts on one (`spi_flash_disable_interrupts_caches_and_other_cpu`,
+    /// `components/spi_flash/cache_utils.c:127`), so a mistake resets the board with that
+    /// assertion in the log. Flash operations by other tasks are safe: they park this thread
+    /// first (gotchas.md, "Internal RAM is the budget").
+    ///
+    /// Keep atomics off that stack too: no local `Atomic*`, `Once*` or `thread::scope` in `f`.
+    /// Rust compiles a compare-and-swap to the native instruction, which the ESP32 cannot use
+    /// on PSRAM (`components/esp_hw_support/cpu.c:204-207`). Atomics inside an `Arc` or a
+    /// static are elsewhere and are fine. Keep audio threads off this: a PSRAM stack is slower.
+    pub fn spawn_with_psram_stack(self, f: impl FnOnce() + Send + 'static) -> Result<()> {
+        // ESP-IDF 5.5.5's pthread_create passes these caps to the stack allocation
+        // (`components/pthread/pthread.c:359` and `:387`); the TCB stays in internal RAM.
+        self.spawn_configured(
+            ThreadSpawnConfiguration {
+                stack_alloc_caps: MallocCap::Cap8bit | MallocCap::Spiram,
+                ..Default::default()
+            },
+            f,
+        )
+    }
+
+    fn spawn_configured(
+        self,
+        base: ThreadSpawnConfiguration,
+        f: impl FnOnce() + Send + 'static,
+    ) -> Result<()> {
         ThreadSpawnConfiguration {
             name: Some(self.name),
             priority: self.priority,
             pin_to_core: Some(self.core),
-            ..Default::default()
+            ..base
         }
         .set()?;
         // Only Builder::stack_size sets a std thread's stack; ThreadSpawnConfiguration's is ignored.

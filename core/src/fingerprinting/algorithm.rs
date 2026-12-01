@@ -266,7 +266,8 @@ impl SignatureGenerator {
                         // which avoids a double search of the key in the hash map.
                         self.signature.frequency_band_to_sound_peaks
                             .entry(frequency_band)
-                            .or_default();
+                            // esp-shazam: a list that starts PSRAM-sized never grows through internal RAM.
+                            .or_insert_with(|| Vec::with_capacity(crate::PSRAM_SIZED_BYTES / std::mem::size_of::<FrequencyPeak>()));
 
                         self.signature.frequency_band_to_sound_peaks.get_mut(&frequency_band).unwrap().push(
                             FrequencyPeak {

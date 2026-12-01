@@ -391,7 +391,7 @@ class Transport(unittest.TestCase):
     def test_good_measured_and_maximum(self):
         # The cap is the firmware's MAX_BODY_BYTES (firmware/src/device_metrics.rs); the measured
         # maximal body sits inside it with room to spare.
-        self.assertEqual(dm.MAX_BODY_BYTES, 4608)
+        self.assertEqual(dm.MAX_BODY_BYTES, 4736)
         self.assertLessEqual(MEASURED_MAXIMAL_BODY_BYTES + 128, dm.MAX_BODY_BYTES)
         for mode in ['good', 'measured', 'maximum']:
             value = dm.fetch(self.serve(mode), .5)

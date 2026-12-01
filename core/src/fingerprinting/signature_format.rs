@@ -183,7 +183,8 @@ impl DecodedSignature {
     
     pub fn encode_to_binary(&self) -> Result<Vec<u8>, Box<dyn Error>> {
         
-        let mut cursor = Cursor::new(vec![]);
+        // esp-shazam: PSRAM-sized from the start, like each band's buffer below.
+        let mut cursor = Cursor::new(Vec::with_capacity(crate::PSRAM_SIZED_BYTES));
         
         // Please see the RawSignatureHeader structure definition above for
         // information about the following fields.
@@ -217,7 +218,7 @@ impl DecodedSignature {
         
         for (frequency_band, frequency_peaks) in sorted_iterator {
             
-            let mut peaks_cursor = Cursor::new(vec![]);
+            let mut peaks_cursor = Cursor::new(Vec::with_capacity(crate::PSRAM_SIZED_BYTES));
             
             let mut fft_pass_number = 0;
             
@@ -271,7 +272,12 @@ impl DecodedSignature {
     
     pub fn encode_to_uri(&self) -> Result<String, Box<dyn Error>> {
         
-        Ok(format!("{}{}", DATA_URI_PREFIX, base64::engine::general_purpose::STANDARD.encode(self.encode_to_binary()?)))
+        // esp-shazam: one PSRAM-sized string, written in place, instead of a base64 copy and a formatted copy.
+        let binary = self.encode_to_binary()?;
+        let mut uri = String::with_capacity((DATA_URI_PREFIX.len() + binary.len().div_ceil(3) * 4).max(crate::PSRAM_SIZED_BYTES));
+        uri.push_str(DATA_URI_PREFIX);
+        base64::engine::general_purpose::STANDARD.encode_string(binary, &mut uri);
+        Ok(uri)
         
     }
     
