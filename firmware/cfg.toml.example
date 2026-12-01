@@ -3,7 +3,9 @@
 # Wi-Fi settings are not build settings: send them to the board over USB (docs/usb-setup.md).
 # The board's network name is esp-shazam-<its station MAC address>.
 [esp-shazam-firmware]
-# Shared secret for over-the-air updates (POST /api/ota, header X-Ota-Token). Empty disables them.
+# Seed for the board's over-the-air update token (POST /api/ota, header X-Ota-Token). A board with no stored
+# update setting adopts it once, on its first boot; after that the board's own setting decides and this value is
+# ignored. Empty: the person chooses over USB (scripts/improv-serial updates on|off, docs/usb-setup.md).
 ota_token = ""
 pga_gain = 0
 shazam_enabled = true # false: no recognizer thread and no Shazam traffic; the board only captures (SDD Ruling R21)

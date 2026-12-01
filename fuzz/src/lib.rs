@@ -525,6 +525,8 @@ pub enum ImprovFrame<'a> {
     CurrentState,
     DeviceInfo,
     Scan,
+    UpdateSetting,
+    SetUpdates(bool),
     Unknown(u8),
 }
 
@@ -585,29 +587,35 @@ fn improv_rpc(payload: &[u8]) -> ImprovFrame<'_> {
         (2, true) => ImprovFrame::CurrentState,
         (3, true) => ImprovFrame::DeviceInfo,
         (4, true) => ImprovFrame::Scan,
-        (1..=4, _) => ImprovFrame::InvalidRpc,
+        (0xE0, true) => ImprovFrame::UpdateSetting,
+        (0xE1, false) if data.len() == 1 && data[0] <= 1 => ImprovFrame::SetUpdates(data[0] == 1),
+        (1..=4 | 0xE0 | 0xE1, _) => ImprovFrame::InvalidRpc,
         (id, _) => ImprovFrame::Unknown(id),
     }
 }
 
 /// Feeds the stream to the real decoder and controller. The decoder must agree with
-/// [`improv_frames`], recover after a pause, and every controller reply must encode.
+/// [`improv_frames`], recover after a pause, and every controller reply must encode. A request
+/// to set the update choice is answered as stored, so the reply that carries a token is checked.
 pub fn assert_improv_contract(stream: &[u8]) {
     use esp_shazam_core::improv::{self, Command, DecodeError, Decoder, FRAME_IDLE_MS};
+    use esp_shazam_core::ota_auth::{Setting, Status, RANDOM_BYTES};
     use esp_shazam_core::provisioning::{Action, Controller, DeviceInfo, Event};
     let mut decoder = Decoder::new();
     let decoded: Vec<_> = stream.iter().filter_map(|&b| decoder.push(b)).collect();
     let expected = improv_frames(stream);
     assert_eq!(decoded.len(), expected.len());
     let info = DeviceInfo::new("esp-shazam", "0.0.0", "ESP32", "fuzz").unwrap();
-    let mut controller = Controller::new(info, None);
+    let mut controller = Controller::new(info, None, Status::Undecided);
     for (result, frame) in decoded.into_iter().zip(expected) {
         let matches = match (&result, &frame) {
             (Err(DecodeError::BadChecksum), ImprovFrame::BadChecksum)
             | (Err(DecodeError::InvalidRpc), ImprovFrame::InvalidRpc)
             | (Ok(Command::RequestCurrentState), ImprovFrame::CurrentState)
             | (Ok(Command::RequestDeviceInfo), ImprovFrame::DeviceInfo)
-            | (Ok(Command::RequestScan), ImprovFrame::Scan) => true,
+            | (Ok(Command::RequestScan), ImprovFrame::Scan)
+            | (Ok(Command::RequestUpdateSetting), ImprovFrame::UpdateSetting) => true,
+            (Ok(Command::SetUpdates { on }), ImprovFrame::SetUpdates(want)) => on == want,
             (Ok(Command::Unknown(got)), ImprovFrame::Unknown(want)) => got == want,
             (
                 Ok(Command::WifiSettings { ssid, password }),
@@ -623,9 +631,21 @@ pub fn assert_improv_contract(stream: &[u8]) {
             Ok(command) => Event::Command(command),
             Err(error) => Event::DecodeFailed(error),
         };
-        for action in controller.handle(event) {
-            if let Action::Reply(response) = action {
-                assert!(improv::encode(&response).unwrap().len() <= 265);
+        let mut events = vec![event];
+        while let Some(event) = events.pop() {
+            for action in controller.handle(event) {
+                match action {
+                    Action::Reply(response) => {
+                        assert!(improv::encode(&response).unwrap().len() <= 265)
+                    }
+                    Action::SetUpdates { on: true } => {
+                        events.push(Event::UpdatesSet(Setting::turned_on([0xA5; RANDOM_BYTES])))
+                    }
+                    Action::SetUpdates { on: false } => {
+                        events.push(Event::UpdatesSet(Setting::Off))
+                    }
+                    _ => {}
+                }
             }
         }
     }
@@ -647,6 +667,9 @@ mod improv_contract_tests {
         stream.extend_from_slice(b"IMPROV\x01\x03\x06\x01\x04\x01a\x01b\xB1");
         stream.extend_from_slice(b"IMPROV\x01\x03\x03\x02\x01\x00\xE7");
         stream.extend_from_slice(b"IMPROV\x01\x03\x02\x07\x00\xEA");
+        stream.extend_from_slice(b"IMPROV\x01\x03\x02\xE0\x00\xC3");
+        stream.extend_from_slice(b"IMPROV\x01\x03\x03\xE1\x01\x01\xC7");
+        stream.extend_from_slice(b"IMPROV\x01\x03\x03\xE1\x01\x02\xC8");
         stream.extend_from_slice(b"IMPROV\x01\x03\x09\x01");
         assert_eq!(
             improv_frames(&stream),
@@ -659,6 +682,9 @@ mod improv_contract_tests {
                 },
                 ImprovFrame::InvalidRpc,
                 ImprovFrame::Unknown(7),
+                ImprovFrame::UpdateSetting,
+                ImprovFrame::SetUpdates(true),
+                ImprovFrame::InvalidRpc,
             ]
         );
         assert_improv_contract(&stream);
@@ -671,6 +697,6 @@ mod improv_contract_tests {
             assert_improv_contract(&std::fs::read(entry.unwrap().path()).unwrap());
             seeds += 1;
         }
-        assert_eq!(seeds, 12);
+        assert_eq!(seeds, 15);
     }
 }

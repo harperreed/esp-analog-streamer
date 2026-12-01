@@ -8,8 +8,13 @@
 //! New credentials are tried before they replace anything. The committed credentials change at
 //! one point only: a [`Event::Persisted`] report for the live trial, after that trial connected.
 //! Every other outcome leaves the old credentials in effect.
+//!
+//! The same serial link carries the choice about over-the-air updates. The controller answers
+//! "read the setting" from what it was last told, and hands "set" to the firmware, which makes
+//! the token and stores the setting before anything is answered. Neither touches a trial.
 
 use crate::improv::{self, Command, EncodeError, ErrorCode, Response, Rpc, State};
+use crate::ota_auth::{Setting, Status};
 use std::fmt;
 use std::net::Ipv4Addr;
 
@@ -233,6 +238,10 @@ pub enum Event {
     /// The ordinary runtime owns the station from here on, so it cannot be handed to a trial:
     /// new credentials need a restart into setup mode.
     RuntimeStarted,
+    /// The update setting was stored and is in effect. Turning updates on carries the new token.
+    UpdatesSet(Setting),
+    /// The write was rejected; the update setting is what it was before.
+    UpdatesNotSet,
 }
 
 /// Something the firmware must do. Actions from one event are carried out in order.
@@ -261,6 +270,9 @@ pub enum Action {
     /// credentials back as a Wi-Fi settings command, so they are tried once and nothing untried
     /// reaches the stored record.
     RestartIntoSetup { credentials: Credentials },
+    /// Turn over-the-air updates on, with a new token, or off, and store that. Answer with
+    /// `UpdatesSet` or `UpdatesNotSet`.
+    SetUpdates { on: bool },
 }
 
 /// What the firmware does next with the trial's station.
@@ -340,11 +352,14 @@ pub struct Controller {
     scanning: bool,
     runtime: bool,
     restart_requested: bool,
+    /// The update setting as the firmware last reported it, without the token.
+    updates: Status,
 }
 
 impl Controller {
-    /// `stored` is the record loaded at boot, if there is one.
-    pub fn new(info: DeviceInfo, stored: Option<Credentials>) -> Self {
+    /// `stored` is the record loaded at boot, if there is one. `updates` is the update setting
+    /// in effect at boot.
+    pub fn new(info: DeviceInfo, stored: Option<Credentials>, updates: Status) -> Self {
         Self {
             info,
             committed: stored,
@@ -355,7 +370,13 @@ impl Controller {
             scanning: false,
             runtime: false,
             restart_requested: false,
+            updates,
         }
+    }
+
+    /// Whether the board accepts over-the-air updates, as the "read the setting" reply says it.
+    pub fn updates(&self) -> Status {
+        self.updates
     }
 
     /// Whether the board has committed credentials. `/api/health` reports this value, and
@@ -435,6 +456,20 @@ impl Controller {
                     self.end_trial(ErrorCode::UnableToConnect, &mut actions);
                 }
             }
+            Event::UpdatesSet(setting) => {
+                self.updates = setting.status();
+                let mut strings = vec![self.updates.as_str().to_owned()];
+                // The one place a token leaves the board: the reply to the person who holds
+                // the cable and just turned updates on.
+                if let Setting::On(token) = &setting {
+                    strings.push(token.expose_secret().to_owned());
+                }
+                actions.push(Action::Reply(Response::RpcResult {
+                    command: Rpc::SetUpdates,
+                    strings,
+                }));
+            }
+            Event::UpdatesNotSet => self.report(ErrorCode::Unknown, &mut actions),
         }
         actions
     }
@@ -469,6 +504,11 @@ impl Controller {
                     actions.push(Action::StartScan);
                 }
             }
+            Command::RequestUpdateSetting => actions.push(Action::Reply(Response::RpcResult {
+                command: Rpc::UpdateSetting,
+                strings: vec![self.updates.as_str().to_owned()],
+            })),
+            Command::SetUpdates { on } => actions.push(Action::SetUpdates { on }),
             Command::Unknown(_) => self.report(ErrorCode::UnknownRpc, actions),
         }
     }

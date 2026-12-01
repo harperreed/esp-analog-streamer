@@ -1,5 +1,5 @@
 // ABOUTME: Checks an uploaded app image before a byte reaches flash: the ESP32 image header, the embedded app
-// ABOUTME: descriptor (version, ELF sha) and the size against the slot; and compares the upload token in constant time.
+// ABOUTME: descriptor (version, ELF sha) and the size against the slot. The upload token is judged in ota_auth.
 
 /// Bytes needed to judge an image: the 24-byte image header, the 8-byte first segment header and the 256-byte app
 /// descriptor that ESP-IDF places first in the first segment.
@@ -79,19 +79,6 @@ pub fn inspect(head: &[u8], declared: usize, slot: usize) -> Result<AppDescripti
         idf_version: text(&d[112..144]),
         elf_sha256,
     })
-}
-
-/// Same length and same bytes, without an early exit on the first difference.
-pub fn token_matches(expected: &str, offered: &str) -> bool {
-    if expected.is_empty() {
-        return false;
-    }
-    let (a, b) = (expected.as_bytes(), offered.as_bytes());
-    let mut diff = (a.len() ^ b.len()) as u8;
-    for i in 0..a.len().max(b.len()) {
-        diff |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
-    }
-    diff == 0
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -178,19 +165,6 @@ mod tests {
             Err(ImageError::NotAnImage),
             "an ELF is not an image"
         );
-    }
-
-    #[test]
-    fn token_comparison_needs_the_whole_secret_and_refuses_an_empty_one() {
-        assert!(token_matches("correct horse", "correct horse"));
-        assert!(!token_matches("correct horse", "correct hors"));
-        assert!(!token_matches("correct horse", "correct horsey"));
-        assert!(!token_matches("correct horse", ""));
-        assert!(
-            !token_matches("", ""),
-            "an empty configured token disables uploads"
-        );
-        assert!(!token_matches("", "anything"));
     }
 
     #[test]

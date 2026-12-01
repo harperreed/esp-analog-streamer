@@ -1,5 +1,5 @@
-// ABOUTME: The one stored Wi-Fi record: NVS namespace `wifi_setup`, key `config`, written without erasing first,
-// ABOUTME: so a rejected or interrupted replacement leaves the old record or the whole new one. Core owns the format.
+// ABOUTME: The no-erase NVS string record, and the one stored Wi-Fi record kept in it: namespace `wifi_setup`, key `config`.
+// ABOUTME: A rejected or interrupted replacement leaves the old record or the whole new one. Core owns the formats; ota_auth.rs stores the update setting the same way.
 
 //! # Why this does not use `EspNvs::set_blob` or `set_str`
 //!
@@ -47,9 +47,92 @@ const NAMESPACE: &str = "wifi_setup";
 const KEY: &str = "config";
 const KEY_C: &CStr = c"config";
 
+/// What [`StringRecord::read`] found.
+pub enum Stored<T> {
+    /// Nothing is stored under the key.
+    Absent,
+    /// Something is stored that this code did not write: it is longer than any record, or it
+    /// is not a string.
+    Foreign,
+    /// The stored text, as the caller's parser read it.
+    Text(T),
+}
+
+/// One NVS string, key `config` in a namespace of its own, replaced without an erase. The
+/// module documentation says what a rejected or interrupted replacement leaves.
+pub struct StringRecord {
+    nvs: EspNvs<NvsDefault>,
+    /// Names the record in log lines and errors.
+    what: &'static str,
+}
+
+impl StringRecord {
+    /// A record opened without `writable` refuses every replacement, and its namespace must
+    /// exist already. A writable one creates the namespace on first use.
+    pub fn open(
+        partition: EspDefaultNvsPartition,
+        namespace: &str,
+        writable: bool,
+        what: &'static str,
+    ) -> Result<Self> {
+        let nvs = EspNvs::new(partition, namespace, writable)
+            .with_context(|| format!("{what} namespace"))?;
+        Ok(Self { nvs, what })
+    }
+
+    /// Hands the stored text to `parse` and returns its answer; the text is wiped afterwards.
+    /// A stored value longer than `max_text_bytes`, or one that is not a string, is
+    /// [`Stored::Foreign`]. An error means the storage could not be read.
+    pub fn read<T>(
+        &self,
+        max_text_bytes: usize,
+        parse: impl FnOnce(&str) -> T,
+    ) -> Result<Stored<T>> {
+        // One more than the longest text, for the terminator.
+        let mut text = vec![0u8; max_text_bytes + 1];
+        let stored = match self.nvs.get_str(KEY, &mut text) {
+            Ok(Some(stored)) => Stored::Text(parse(stored)),
+            Ok(None) => Stored::Absent,
+            Err(error)
+                if matches!(
+                    error.code(),
+                    sys::ESP_ERR_NVS_INVALID_LENGTH | sys::ESP_ERR_NVS_TYPE_MISMATCH
+                ) =>
+            {
+                log::warn!(
+                    "{}: stored value is not a record ({error}); ignoring it",
+                    self.what
+                );
+                Stored::Foreign
+            }
+            Err(error) => return Err(error).with_context(|| format!("reading the {}", self.what)),
+        };
+        text.fill(0);
+        Ok(stored)
+    }
+
+    /// Replaces the record with `text`, which is wiped afterwards. On an error the old record
+    /// is still the stored one.
+    pub fn replace(&mut self, text: String) -> Result<()> {
+        let mut text = text.into_bytes();
+        text.push(0);
+        // SAFETY: the handle is open for the life of `self.nvs`; the key and the value are
+        // NUL-terminated and live across the call, which copies the value to flash.
+        let written = esp!(unsafe {
+            sys::nvs_set_str(self.nvs.handle(), KEY_C.as_ptr(), text.as_ptr().cast())
+        })
+        .and_then(|()| {
+            // SAFETY: the same open handle.
+            esp!(unsafe { sys::nvs_commit(self.nvs.handle()) })
+        });
+        text.fill(0);
+        written.with_context(|| format!("writing the {}", self.what))
+    }
+}
+
 /// The stored record. Every other module gets its credentials from here.
 pub struct Store {
-    nvs: EspNvs<NvsDefault>,
+    record: StringRecord,
 }
 
 impl Store {
@@ -65,56 +148,27 @@ impl Store {
         namespace: &str,
         writable: bool,
     ) -> Result<Self> {
-        let nvs = EspNvs::new(partition, namespace, writable).context("Wi-Fi record namespace")?;
-        Ok(Self { nvs })
+        let record = StringRecord::open(partition, namespace, writable, "Wi-Fi record")?;
+        Ok(Self { record })
     }
 
     /// The stored credentials. `None` when nothing is stored, and also when what is stored is
     /// not a valid record: the board then waits for USB setup instead of failing every boot.
     /// An error means the storage could not be read.
     pub fn load(&self) -> Result<Option<Credentials>> {
-        // One more than the longest text, for the terminator.
-        let mut text = [0u8; MAX_TEXT_BYTES + 1];
-        let stored = match self.nvs.get_str(KEY, &mut text) {
-            Ok(stored) => stored,
-            // Longer than any record, or not a string at all: not something this module wrote.
-            Err(error)
-                if matches!(
-                    error.code(),
-                    sys::ESP_ERR_NVS_INVALID_LENGTH | sys::ESP_ERR_NVS_TYPE_MISMATCH
-                ) =>
-            {
-                log::warn!("wifi record: stored value is not a record ({error}); ignoring it");
-                None
-            }
-            Err(error) => return Err(error).context("reading the Wi-Fi record"),
-        };
-        let credentials = stored.and_then(|text| match from_text(text) {
-            Ok(credentials) => Some(credentials),
-            Err(error) => {
+        Ok(match self.record.read(MAX_TEXT_BYTES, from_text)? {
+            Stored::Text(Ok(credentials)) => Some(credentials),
+            Stored::Text(Err(error)) => {
                 log::warn!("wifi record: {error}; ignoring it");
                 None
             }
-        });
-        text.fill(0);
-        Ok(credentials)
+            Stored::Absent | Stored::Foreign => None,
+        })
     }
 
     /// Replaces the record. On an error the old record is still the stored one. See the module
     /// documentation for what a reset during the call leaves.
     pub fn commit(&mut self, credentials: &Credentials) -> Result<()> {
-        let mut text = to_text(credentials).into_bytes();
-        text.push(0);
-        // SAFETY: the handle is open for the life of `self.nvs`; the key and the value are
-        // NUL-terminated and live across the call, which copies the value to flash.
-        let written = esp!(unsafe {
-            sys::nvs_set_str(self.nvs.handle(), KEY_C.as_ptr(), text.as_ptr().cast())
-        })
-        .and_then(|()| {
-            // SAFETY: the same open handle.
-            esp!(unsafe { sys::nvs_commit(self.nvs.handle()) })
-        });
-        text.fill(0);
-        written.context("writing the Wi-Fi record")
+        self.record.replace(to_text(credentials))
     }
 }

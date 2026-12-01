@@ -1,6 +1,7 @@
 // ABOUTME: The stored Wi-Fi record: a version byte, then the SSID and the password, each behind a length byte.
 // ABOUTME: Also its hex text form for flash and the checked block that carries credentials across a restart.
 
+use crate::hex_text;
 use crate::provisioning::{CredentialError, Credentials, MAX_PASSWORD_BYTES, MAX_SSID_BYTES};
 use std::fmt;
 
@@ -85,33 +86,15 @@ fn take_field(bytes: &[u8]) -> Result<(&[u8], &[u8]), ConfigError> {
 /// string without a window in which neither the old nor the new one exists, and the text holds
 /// no NUL, which the record itself can (an open network's zero password length).
 pub fn to_text(credentials: &Credentials) -> String {
-    encode(credentials)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    hex_text::encode(&encode(credentials))
 }
 
 /// Accepts exactly what [`to_text`] writes, in either letter case.
 pub fn from_text(text: &str) -> Result<Credentials, ConfigError> {
-    let digits = text.as_bytes();
-    if digits.len() > MAX_TEXT_BYTES {
+    if text.len() > MAX_TEXT_BYTES {
         return Err(ConfigError::TrailingData);
     }
-    let pairs = digits.chunks_exact(2);
-    if !pairs.remainder().is_empty() {
-        return Err(ConfigError::NotHex);
-    }
-    let mut record = Vec::with_capacity(pairs.len());
-    for pair in pairs {
-        let high = hex_value(pair[0]).ok_or(ConfigError::NotHex)?;
-        let low = hex_value(pair[1]).ok_or(ConfigError::NotHex)?;
-        record.push(high << 4 | low);
-    }
-    decode(&record)
-}
-
-fn hex_value(digit: u8) -> Option<u8> {
-    char::from(digit).to_digit(16).map(|value| value as u8)
+    decode(&hex_text::decode(text).ok_or(ConfigError::NotHex)?)
 }
 
 /// Credentials for a restart to carry in memory that survives it: a magic word, the record's

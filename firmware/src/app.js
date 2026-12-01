@@ -184,6 +184,18 @@ const seconds = (us) => {
   const s = Math.floor(us / 1e6);
   return s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
 };
+// The person chooses over USB whether the board accepts updates; the page reports the choice and never a token.
+const UPDATE_SETTINGS = {
+  on: ['on', 'scripts/ota-push needs this board\'s update token. Change it over USB: scripts/improv-serial updates off, or updates on for a new token'],
+  off: ['off', 'the board refuses updates over the network. Change it over USB: scripts/improv-serial updates on'],
+  undecided: ['not chosen yet', 'the board refuses updates over the network. Choose over USB: scripts/improv-serial updates on, or updates off'],
+};
+const updatesText = (ota) => {
+  if (!ota || !Object.prototype.hasOwnProperty.call(UPDATE_SETTINGS, ota.setting)) return '?';
+  const [state, how] = UPDATE_SETTINGS[ota.setting];
+  // `enabled` is false with updates on only when there is no other slot to write.
+  return `${ota.setting === 'on' && !ota.enabled ? 'on, but this board has no second slot to write an update to' : state}: ${how}`;
+};
 function renderSystem(metrics, ota, input) {
   const m = metrics || {};
   const c = m.capture || {};
@@ -193,7 +205,7 @@ function renderSystem(metrics, ota, input) {
   set('system-boot', 'textContent', m.boot_token ? `${m.boot_token.slice(0, 8)}…` : '?');
   set('system-uptime', 'textContent', m.served_device_us != null ? seconds(m.served_device_us) : '?');
   set('system-slot', 'textContent', ota ? `${ota.running} (${ota.running_state.replaceAll('_', ' ')}${ota.validated ? ', validated' : ''}); next update goes to ${ota.update_slot}, ${kb(ota.update_slot_bytes)}` : '?');
-  set('system-ota', 'textContent', ota ? (ota.enabled ? 'enabled (POST /api/ota with the token)' : 'disabled in this firmware build') : '?');
+  set('system-ota', 'textContent', updatesText(ota));
   set('system-gain', 'textContent', input ? `${input.gain_db} dB (0 to ${input.max_db} in ${input.step_db} dB steps)` : '?');
   set('system-format', 'textContent', settings.active_format ? `${settings.active_format.toUpperCase()}${settings.recognition_enabled ? ', recognition on' : ', recognition off'}` : '?');
   set('system-internal', 'textContent', c.internal_free != null ? `${kb(c.internal_free)} free, largest block ${kb(c.internal_largest)}, window low ${kb(c.internal_min_sum)}` : '?');

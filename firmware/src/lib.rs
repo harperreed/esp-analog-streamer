@@ -14,6 +14,7 @@ mod input_gain;
 mod listener_telemetry;
 pub mod net;
 mod ota;
+mod ota_auth;
 mod provisioning;
 pub mod psram;
 mod recognizer;
