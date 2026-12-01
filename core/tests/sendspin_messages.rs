@@ -423,10 +423,15 @@ fn nesting_is_bounded_before_the_parser_sees_it() {
     assert_eq!(parse(deep.as_bytes()), Err(MessageError::Malformed));
     let shallow = format!(
         "{{\"type\":\"x\",\"payload\":{{\"a\":{}{}}}}}",
-        "[".repeat(8),
-        "]".repeat(8)
+        "[".repeat(6),
+        "]".repeat(6)
     );
     assert_eq!(parse(shallow.as_bytes()), Ok(Server::Ignored));
+    // One level more than MAX_DEPTH allows.
+    let over = shallow
+        .replace("[[[[[[", "[[[[[[[")
+        .replace("]]]]]]", "]]]]]]]");
+    assert_eq!(parse(over.as_bytes()), Err(MessageError::Malformed));
 }
 
 #[test]
@@ -456,6 +461,15 @@ fn the_noise_message_1_payload_names_a_psk_and_its_category() {
         );
     }
     assert!(parse_handshake_payload(b"").is_err());
+    // "not valid UTF-8 JSON of the shape above": also in a field this client does not read.
+    let mut invalid =
+        format!("{{\"psk_id\":\"{KEY}\",\"psk_category\":\"lt\",\"later\":\"?\"}}").into_bytes();
+    let at = invalid.iter().rposition(|&byte| byte == b'?').unwrap();
+    invalid[at] = 0xd5;
+    assert_eq!(
+        parse_handshake_payload(&invalid),
+        Err(MessageError::Malformed)
+    );
 }
 
 #[test]

@@ -22,14 +22,14 @@ fn status(phase: Phase, streaming: bool) -> Status {
 #[test]
 fn a_request_sets_either_switch_or_both_and_nothing_else() {
     assert_eq!(
-        parse_request(r#"{"enabled":true}"#),
+        parse_request(br#"{"enabled":true}"#),
         Ok(Change {
             enabled: Some(true),
             unpaired_access: None
         })
     );
     assert_eq!(
-        parse_request(r#" {"unpaired_access":false,"enabled":false} "#),
+        parse_request(br#" {"unpaired_access":false,"enabled":false} "#),
         Ok(Change {
             enabled: Some(false),
             unpaired_access: Some(false)
@@ -47,8 +47,10 @@ fn a_request_sets_either_switch_or_both_and_nothing_else() {
         r#"{"enabled":true,"enabled":false}"#,
         r#"[true,false]"#,
     ] {
-        assert!(parse_request(bad).is_err(), "{bad}");
+        assert!(parse_request(bad.as_bytes()).is_err(), "{bad}");
     }
+    assert!(parse_request(b"{\"enabled\":true,\"x\":\"\xff\"}").is_err());
+    {}
     assert!(MAX_BODY_BYTES >= r#"{"enabled":false,"unpaired_access":false}"#.len());
 }
 

@@ -22,9 +22,10 @@ pub const VERSION: u64 = 1;
 pub const SOURCE_ROLE: &str = "source@v1";
 /// Friendly names and device strings: "MUST be at most 64 bytes in UTF-8".
 pub const MAX_NAME_BYTES: usize = 64;
-/// How deep a message may nest. The parser recurses once per level on a small stack, so the
-/// depth is checked before it runs; no message this client reads nests deeper than four.
-pub const MAX_DEPTH: usize = 16;
+/// How deep a message may nest. The parser recurses once per level on the device's 8 KiB
+/// stack, so the depth is checked before it runs. No message this client acts on nests deeper
+/// than three; the deepest the specification defines for a server, `stream/start`, nests five.
+pub const MAX_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageError {
@@ -346,11 +347,13 @@ pub fn parse(bytes: &[u8]) -> Result<Server, MessageError> {
 
 /// Reads the payload of Noise message 1: the PSK the server will use, by identifier and category.
 pub fn parse_handshake_payload(bytes: &[u8]) -> Result<([u8; 32], PskCategory), MessageError> {
+    // Checked here because the parser does not check the text of a value it skips.
+    let text = std::str::from_utf8(bytes).map_err(|_| MessageError::Malformed)?;
     if !within_depth(bytes, MAX_DEPTH) {
         return Err(MessageError::Malformed);
     }
     let Object(payload): Object<Message1Payload> =
-        serde_json::from_slice(bytes).map_err(|_| MessageError::Malformed)?;
+        serde_json::from_str(text).map_err(|_| MessageError::Malformed)?;
     Ok((
         base64url_key(&payload.psk_id).ok_or(MessageError::Invalid)?,
         PskCategory::from_code(&payload.psk_category).ok_or(MessageError::Invalid)?,

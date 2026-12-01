@@ -18,9 +18,9 @@ pub struct Change {
 }
 
 /// Reads `{"enabled": bool, "unpaired_access": bool}` with at least one of the two.
-pub fn parse_request(body: &str) -> Result<Change, &'static str> {
+pub fn parse_request(body: &[u8]) -> Result<Change, &'static str> {
     const SHAPE: &str = "expected {\"enabled\": bool, \"unpaired_access\": bool}";
-    if !body.trim_start().starts_with('{') {
+    if body.trim_ascii_start().first() != Some(&b'{') {
         return Err(SHAPE);
     }
     #[derive(Deserialize)]
@@ -35,7 +35,7 @@ pub fn parse_request(body: &str) -> Result<Change, &'static str> {
     fn boolean<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
         bool::deserialize(d).map(Some)
     }
-    let strict: Strict = serde_json::from_str(body).map_err(|_| SHAPE)?;
+    let strict: Strict = serde_json::from_slice(body).map_err(|_| SHAPE)?;
     if strict.enabled.is_none() && strict.unpaired_access.is_none() {
         return Err(SHAPE);
     }
