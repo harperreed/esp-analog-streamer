@@ -2,7 +2,8 @@
 
 The board gets its Wi-Fi settings over its USB serial port, with Improv Serial. Nothing about
 Wi-Fi is compiled into the firmware. This page says how to set a board up, how to repair one
-whose network stopped working, and what the board does in each case.
+whose network stopped working, and what the board does in each case. The same port carries
+the choice about over-the-air updates: see "Over-the-air updates" below.
 
 No board has run this code yet. The hardware checks are at the end.
 
@@ -19,7 +20,8 @@ use the host tool.
 `IMPROV_SSID` and `IMPROV_PASSWORD` in the environment work in place of the file. The tool
 never takes credentials as arguments and never prints them.
 
-Other commands: `state`, `info` and `scan`. `scripts/improv-serial --help` lists the options.
+Other commands: `state`, `info`, `scan` and `updates`. `scripts/improv-serial --help` lists
+the options.
 
 **Opening the port resets this board.** Its USB bridge pulses the reset line. Every command
 therefore waits for the boot before it asks anything. Do not run the tool during an audio
@@ -34,7 +36,7 @@ The network must be 2.4 GHz, open or WPA2-Personal.
 | No stored settings | Setup mode. Wi-Fi radio on for trials and scans, Improv Serial on the UART. No codec, capture, stream, Sonos or recognizer. It waits as long as it takes. |
 | Stored settings that work | Joins the network, then starts the runtime. Improv Serial keeps answering. |
 | Stored settings that stopped working | Waits 15 s for the network, then starts the runtime offline and retries every 5 s. Improv Serial answers the whole time. After 10 minutes without an address the supervisor restarts the board; that restart is not counted as a failure. |
-| Repeated failed boots (safe mode) | Setup first if no settings are stored. Then safe mode: Wi-Fi, mDNS, the System page, updates and Improv Serial. |
+| Repeated failed boots (safe mode) | Setup first if no settings are stored. Then safe mode: Wi-Fi, mDNS, the System page, updates (if they are on) and Improv Serial. |
 
 New settings are tried before they replace anything. The board saves them only after it has
 joined the network and holds an address. A wrong password leaves the old settings in place and
@@ -48,6 +50,78 @@ settings are gone and the old ones still apply: send them again.
 
 `GET /api/health` reports `"provisioned": true` or `false`, and `"mode": "setup"` while the
 board waits without settings. Improv Serial's "current state" reports the same fact.
+
+## Over-the-air updates
+
+The person who holds the USB cable chooses whether the board accepts firmware over the network.
+Each board has its own update token. No token is shared between boards, and a public image
+holds none.
+
+| Setting | Meaning |
+| --- | --- |
+| `undecided` | Nobody has chosen. The board refuses uploads. |
+| `off` | The board refuses uploads. |
+| `on` | `POST /api/ota` needs the board's token in the `X-Ota-Token` header. |
+
+The commands:
+
+- `scripts/improv-serial updates show` prints `updates=undecided`, `updates=off` or `updates=on`.
+  It never prints a token.
+- `scripts/improv-serial updates on --token-file PATH` turns updates on. The board makes a new
+  random token and returns it once. The tool writes it to PATH with mode 600 and prints
+  `updates=on token_file=PATH`. It never prints the token. PATH must not exist; `--force`
+  replaces it.
+- `scripts/improv-serial updates off` turns updates off. The board forgets its token.
+- `scripts/ota-push HOST IMAGE --token-file PATH` pushes an image with that token.
+
+What to know:
+
+- **Turning updates on always makes a new token.** The earlier token stops working at once. If
+  you lose the token file, run `updates on` again.
+- **The token is shown once.** If the tool reports that the token was not saved, or the reply
+  was lost, run `updates on` again.
+- **No restart.** The commands work in setup mode, in the runtime and in safe mode. The board
+  writes one short record to flash, as it does for the input gain.
+- **An upload that has begun finishes.** `updates off` refuses the next upload.
+- **Only USB changes the setting.** No HTTP request can change it or read the token.
+  `GET /api/ota` reports `"setting"` (`undecided`, `off` or `on`) and `"enabled"`. The System
+  page shows the same words.
+- **Keep the token file off the command line.** `scripts/ota-push` reads the token from
+  `--token-file`, else from `OTA_TOKEN`, else from `ota_token` in `firmware/cfg.toml`. It takes
+  no token argument and prints none.
+
+Opening the port with the host tool resets this board (see above). The commands themselves
+restart nothing: a client that opens the port without a reset, such as the browser installer,
+changes the setting on a running board.
+
+**A UART capture taken while `updates on` runs holds the token.** The reply travels on the
+same wire as the log. Log lines never hold it.
+
+### Boards built at the workstation
+
+A build with `ota_token` set in `firmware/cfg.toml` seeds its board. A board with no stored
+update setting adopts that token on its first boot and stores it. So a board that ran earlier
+firmware, which compiled the token in, keeps taking `scripts/ota-push HOST IMAGE` with the
+same token and no USB step.
+
+After that first boot the stored setting is the only authority. A later build's `ota_token`
+is ignored, whether it differs or is empty. `updates off` and `updates on` over USB replace an
+adopted token like any other.
+
+An adopted token may be any text of up to 1024 bytes without control characters. A token the
+board makes is 32 lowercase hexadecimal characters from 16 random bytes.
+
+### Where the setting lives
+
+One record: NVS namespace `ota_setup`, key `config`, a string of hexadecimal text, written by
+the same no-erase path as the Wi-Fi record. A stored value that is not a valid record reads as
+`undecided`, with a warning in the log; the boot goes on. NVS is not encrypted on this board:
+someone with the board can read the token. The token travels over plain HTTP on the local
+network.
+
+The two commands are this firmware's own. Their ids are `0xE0` (read) and `0xE1` (set), far
+from the ids the Improv standard uses (`0x01` to `0x07`). A standard Improv client never sends
+them and sees no change. `core/src/improv.rs` gives the byte layouts.
 
 ## The board's name
 
@@ -111,3 +185,14 @@ None of this has run on a board. Plan Task 7 owns the full acceptance; the short
 5. `provision` on a running board restarts it once and reports the new address.
 6. The System page still shows a pending over-the-air image as pending while the board waits
    in setup mode.
+
+The update choice has not run on a board either:
+
+7. A board on earlier firmware takes this firmware with `scripts/ota-push HOST IMAGE` and no
+   USB. Afterwards `GET /api/ota` shows `"setting":"on"` and a second push with the same token
+   works.
+8. `scripts/improv-serial updates off`, then a push: the tool stops before the upload with
+   "updates are off".
+9. `scripts/improv-serial updates on --token-file PATH`, then a push with the old token fails
+   with 401 and a push with `--token-file PATH` works.
+10. A UART log of a boot and a push holds neither token.
