@@ -12,6 +12,7 @@ pub mod messages;
 pub mod noise;
 pub mod pairing;
 pub mod session;
+pub mod settings;
 pub mod time_filter;
 pub mod ws;
 
