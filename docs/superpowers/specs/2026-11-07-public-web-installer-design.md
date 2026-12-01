@@ -68,9 +68,22 @@ input gain and autoplay. Keep experimental MP3 limits visible. Recognition and
 policy timings remain release build choices in this first version; the installer
 must document their effective defaults rather than imply they are configurable.
 
-Approved public-release OTA policy: disabled, with no shared token in the image.
-Per-device OTA credential setup is a separate follow-up. USB installation remains
-available.
+Public-release OTA policy (changed by Doctor Biz on 2026-11-30: "we want to be
+able to update over the air" and "the initial flash, the user can choose"): the
+person chooses at the first install whether the board accepts updates over the
+air. No shared token is in the image.
+
+- Yes: the board generates its own random update token, stores it next to the
+  Wi-Fi record and returns it over USB. Updates need that token.
+- No: the board stores "off" and refuses updates over the network.
+- The choice changes later over USB only. Holding the cable is the authority.
+- The dashboard shows whether updates are on. It never shows the token.
+- A build made with a private `ota_token` adopts it as the stored token on its
+  first boot, so boards built at the workstation stay updatable without USB.
+  After that the stored record is the only authority.
+
+The token still travels over plain HTTP on the local network. Transport
+security belongs to the OTA validation and management security work.
 
 Credentials travel from the browser to the attached board over serial. Do not
 send them to hosting, analytics, URLs, browser storage or logs. Treat access to
