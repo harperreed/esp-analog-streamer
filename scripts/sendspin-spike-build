@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# ABOUTME: Throwaway spike: builds the firmware with sendspin-cpp linked in, into its own target directory.
+# ABOUTME: Use it to compare image size against the normal build; never flash the result.
+set -euo pipefail
+
+if [[ "${1:-}" == "--help" ]]; then
+  echo "Usage: scripts/sendspin-spike-build [extra cargo args]"
+  echo "Builds firmware --features sendspin-spike into firmware/target/sendspin-spike."
+  exit 0
+fi
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../firmware"
+# esp-idf-sys reads both of these in its build script; neither touches the normal build's inputs.
+# The component list needs absolute paths, so render the template beside the build output.
+mkdir -p target/sendspin-spike
+sed "s|@FIRMWARE@|$PWD|g" sendspin-spike/extra_components.toml > target/sendspin-spike/extra_components.toml
+export ESP_IDF_SYS_EXTRA_COMPONENTS_FILE="$PWD/target/sendspin-spike/extra_components.toml"
+export ESP_IDF_SDKCONFIG_DEFAULTS="$PWD/sdkconfig.defaults;$PWD/sendspin-spike/sdkconfig.defaults"
+exec cargo +esp build --release --features sendspin-spike --target-dir target/sendspin-spike "$@"

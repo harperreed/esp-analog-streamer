@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# ABOUTME: Throwaway spike: prints an ELF's app-image size and its flash, IRAM and static RAM section totals.
+# ABOUTME: Run it on the normal and the sendspin-spike ELF to get the deltas; it writes only under ~/.cache.
+set -euo pipefail
+
+if [[ $# -ne 2 || "$1" == "--help" ]]; then
+  echo "Usage: scripts/sendspin-spike-measure <label> <elf>" >&2
+  exit 2
+fi
+label="$1" elf="$2"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+out="$HOME/.cache/esp-sendspin/measure"
+mkdir -p "$out"
+size_tool="$(ls "$root"/firmware/.embuild/espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-size | head -n 1)"
+espflash save-image --chip esp32 --flash-size 4mb "$elf" "$out/$label.bin" > "$out/$label.save-image.log" 2>&1 \
+  || { echo "save-image failed: see $out/$label.save-image.log" >&2; exit 1; }
+"$size_tool" -A "$elf" > "$out/$label.sections.txt"
+echo "$label image_bytes $(stat -c %s "$out/$label.bin") slot_bytes 2031616"
+awk -v label="$label" '
+  $1 ~ /^\.(flash\.text|flash\.rodata|flash\.appdesc|flash\.rodata_noload|iram0\.text|iram0\.vectors|dram0\.data|dram0\.bss|ext_ram\.bss|noinit|rtc)/ { printf "%s %s %d\n", label, $1, $2 }
+' "$out/$label.sections.txt"

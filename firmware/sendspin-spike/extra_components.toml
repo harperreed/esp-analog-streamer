@@ -1,0 +1,21 @@
+# ABOUTME: Throwaway spike: the extra ESP-IDF components for the sendspin-spike build.
+# ABOUTME: esp-idf-sys takes this file in place of Cargo.toml's list, so the first three repeat it.
+# @FIRMWARE@ becomes the firmware directory: scripts/sendspin-spike-build renders this template.
+[[extra_components]]
+remote_component = { name = "espressif/mdns", version = "1.8.2" }
+
+[[extra_components]]
+bindings_header = "@FIRMWARE@/bindings/tcp-retention.h"
+bindings_module = "tcp_retention"
+
+[[extra_components]]
+bindings_header = "@FIRMWARE@/bindings/diagnostics.h"
+bindings_module = "diagnostics"
+
+[[extra_components]]
+remote_component = { name = "sendspin/sendspin-cpp", version = "0.10.0" }
+
+[[extra_components]]
+component_dirs = "@FIRMWARE@/sendspin-spike/components"
+bindings_header = "@FIRMWARE@/sendspin-spike/components/sendspin_spike/include/sendspin_spike.h"
+bindings_module = "sendspin_spike"

@@ -18,6 +18,10 @@ mod ota_auth;
 mod provisioning;
 pub mod psram;
 mod recognizer;
+#[cfg(feature = "sendspin-native-probe")]
+mod sendspin_native_probe;
+#[cfg(feature = "sendspin-spike")]
+mod sendspin_spike;
 mod serial;
 mod shazam_http;
 pub mod socket_close;
@@ -149,6 +153,10 @@ fn run_inner() -> Result<Infallible> {
     stream::start(stream_ring, &mut mdns, network.clone())?;
     let sonos = sonos::start(store.clone(), nvs, network)?;
     let _server = web::start(store.clone(), sonos, input)?;
+    #[cfg(feature = "sendspin-spike")]
+    sendspin_spike::spawn(c"Linecast", true)?;
+    #[cfg(feature = "sendspin-native-probe")]
+    sendspin_native_probe::spawn()?;
     // Capture only supplies a recognition ring when Shazam is enabled.
     if let Some(ring) = ring {
         recognizer::spawn(ring, store, config::policy_config())?;
