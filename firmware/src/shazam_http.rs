@@ -8,6 +8,7 @@ use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use esp_idf_svc::http::Method;
 use esp_shazam_core::policy::Outcome;
 use esp_shazam_core::shazam::{parse_response, Request};
+use esp_shazam_core::PSRAM_SIZED_BYTES;
 
 const MAX_BODY_BYTES: usize = 128 * 1024;
 
@@ -41,8 +42,10 @@ fn post(request: &Request) -> Result<(u16, Vec<u8>)> {
     let mut conn = EspHttpConnection::new(&Configuration {
         crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
         timeout: Some(Duration::from_secs(20)),
-        buffer_size: Some(4096),
-        buffer_size_tx: Some(1024), // the request line carries a ~250-byte URL
+        // esp_http_client takes both buffers with plain malloc (esp_http_client.c:929-930), so
+        // this size puts them in PSRAM. The request line carries a ~250-byte URL.
+        buffer_size: Some(PSRAM_SIZED_BYTES),
+        buffer_size_tx: Some(PSRAM_SIZED_BYTES),
         ..Default::default()
     })?;
     let length = request.body.len().to_string();
@@ -61,7 +64,8 @@ fn post(request: &Request) -> Result<(u16, Vec<u8>)> {
         // The status alone starts the 300 s pause; a failed body read must not turn it into Failed.
         return Ok((status, Vec::new()));
     }
-    let mut body = Vec::new();
+    // A match is about 9 KB. Starting PSRAM-sized keeps the growing body out of internal RAM.
+    let mut body = Vec::with_capacity(PSRAM_SIZED_BYTES);
     let mut buf = [0u8; 1024];
     loop {
         let n = conn.read(&mut buf)?;

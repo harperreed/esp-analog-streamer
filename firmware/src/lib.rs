@@ -12,6 +12,7 @@ mod health;
 pub mod i2s_capture;
 mod input_gain;
 mod listener_telemetry;
+mod lookup_memory;
 pub mod net;
 mod ota;
 mod ota_auth;
@@ -32,6 +33,7 @@ mod stream_runtime;
 mod stream_workers;
 mod task_stacks;
 pub mod threads;
+mod tls_memory;
 mod web;
 pub mod wifi_config;
 
@@ -68,6 +70,8 @@ fn run_inner() -> Result<Infallible> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     task_stacks::watch_main();
+    // Before Wi-Fi: the supplicant allocates its key material through mbedTLS.
+    tls_memory::install();
     let mode = health::begin();
     // Out of RTC memory before anything can fail: a failed boot must not keep a password there.
     let carried = provisioning::take_carried();

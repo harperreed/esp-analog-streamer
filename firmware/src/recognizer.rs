@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use esp_idf_svc::hal::cpu::Core;
+use esp_idf_svc::sys;
 use esp_shazam_core::fingerprinting::algorithm::SignatureGenerator;
 use esp_shazam_core::policy::{Change, Decision, Outcome, Policy, PolicyConfig};
 use esp_shazam_core::shazam::{self, RequestContext};
@@ -13,8 +14,9 @@ use esp_shazam_core::store::SongStore;
 use esp_shazam_core::time::rfc3339_utc;
 
 use crate::audio_in::{SharedRing, WINDOW_SAMPLES};
+use crate::lookup_memory::LOOKUPS;
 use crate::threads::ThreadSpec;
-use crate::{net, shazam_http, task_stacks};
+use crate::{net, shazam_http, task_stacks, tls_memory};
 
 #[path = "recognition_admission.rs"]
 mod recognition_admission;
@@ -25,9 +27,10 @@ const TICK: Duration = Duration::from_millis(250);
 
 /// Runs on core 1, leaving core 0 to Wi-Fi and audio while a fingerprint takes seconds.
 ///
-/// The stack is in PSRAM, so nothing on this thread may start a flash operation
-/// (`ThreadSpec::spawn_with_psram_stack`). It reads the ring and the song store, computes,
-/// logs to the UART and talks to Shazam over sockets; settings and OTA live on other tasks.
+/// The stack and this thread's TLS state are in PSRAM, so nothing on this thread may start a
+/// flash operation (`ThreadSpec::spawn_with_psram_stack`, `tls_memory`). It reads the ring and
+/// the song store, computes, logs to the UART and talks to Shazam over sockets; settings and
+/// OTA live on other tasks.
 pub fn spawn(ring: SharedRing, store: SharedStore, config: PolicyConfig) -> Result<()> {
     ThreadSpec {
         name: c"recognizer",
@@ -42,9 +45,9 @@ pub fn spawn(ring: SharedRing, store: SharedStore, config: PolicyConfig) -> Resu
 fn run(ring: SharedRing, store: SharedStore, config: PolicyConfig) {
     let stack_probe = 0u8;
     // SAFETY: classifies an address; the pointer is not dereferenced.
-    let in_psram =
-        unsafe { esp_idf_svc::sys::esp_ptr_external_ram(std::ptr::from_ref(&stack_probe).cast()) };
+    let in_psram = unsafe { sys::esp_ptr_external_ram(std::ptr::from_ref(&stack_probe).cast()) };
     log::info!("recognizer: stack in PSRAM: {in_psram}");
+    tls_memory::use_psram_on_this_thread();
     task_stacks::record_recognizer();
     let boot = Instant::now();
     let now_ms = || boot.elapsed().as_millis() as u64;
@@ -127,6 +130,7 @@ fn snapshot(ring: &SharedRing, window: &mut Vec<i16>) -> u128 {
 
 fn ask_shazam(window: &[i16], snapshot_ms: u128) -> Outcome {
     let started = Instant::now();
+    LOOKUPS.begin();
     let signature = SignatureGenerator::make_signature_from_buffer(window);
     let uri = match signature.encode_to_uri() {
         Ok(uri) => uri,
@@ -149,11 +153,21 @@ fn ask_shazam(window: &[i16], snapshot_ms: u128) -> Outcome {
         shazam::sample_ms(signature.number_samples, signature.sample_rate_hz),
         &ctx,
     );
-    // The request holds its own copy of the URI. Free the peak lists and the URI before TLS needs
-    // internal RAM.
+    // The request holds its own copy of the URI; the peak lists and the URI are done.
     drop(signature);
     drop(uri);
     let answer = shazam_http::recognize(&request);
+    drop(request);
+    let internal = sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT;
+    // SAFETY: both calls read heap statistics. The first is the open heap window's low, as the
+    // capture log reports it (audio_in.rs); the second walks the internal heaps once per lookup.
+    let (window_low, largest) = unsafe {
+        (
+            sys::heap_caps_get_minimum_free_size(internal),
+            sys::heap_caps_get_largest_free_block(internal),
+        )
+    };
+    LOOKUPS.finish(window_low, largest);
     // The key alone identifies a match; the song's other fields are the "now playing:" line's job.
     let label = match &answer {
         Outcome::Match(song) => format!("Match {{ key: {:?} }}", song.key),
@@ -169,6 +183,6 @@ fn ask_shazam(window: &[i16], snapshot_ms: u128) -> Outcome {
 fn random_bytes() -> [u8; 16] {
     let mut bytes = [0u8; 16];
     // SAFETY: esp_fill_random writes exactly `len` bytes into the buffer.
-    unsafe { esp_idf_svc::sys::esp_fill_random(bytes.as_mut_ptr().cast(), bytes.len()) };
+    unsafe { sys::esp_fill_random(bytes.as_mut_ptr().cast(), bytes.len()) };
     bytes
 }
