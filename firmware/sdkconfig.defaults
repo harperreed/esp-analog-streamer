@@ -33,8 +33,9 @@ CONFIG_I2S_ISR_IRAM_SAFE=y
 
 # The firmware gives mbedTLS its allocator (src/tls_memory.rs): the recognizer thread's
 # allocations, which are the whole Shazam TLS session, come from PSRAM, and every other task's,
-# which is the Wi-Fi supplicant's key material, from internal RAM only. One lookup took about
-# 30 KB of internal RAM in small pieces before this (board, 2026-11-30).
+# which are the Wi-Fi supplicant's big numbers and ciphers, from internal RAM only, as with
+# CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC. One lookup took about 30 KB of internal RAM in small
+# pieces before this (board, 2026-11-30).
 # Security trade, accepted by Doctor Biz on 2026-11-30: PSRAM sits on an external SPI bus that a
 # probe can read, and ESP-IDF recommends internal-only for that reason. The Shazam session's
 # keys and decrypted records are there. Nothing secret travels to Shazam. Keep any TLS that

@@ -129,8 +129,23 @@ fn snapshot(ring: &SharedRing, window: &mut Vec<i16>) -> u128 {
 }
 
 fn ask_shazam(window: &[i16], snapshot_ms: u128) -> Outcome {
-    let started = Instant::now();
     LOOKUPS.begin();
+    let answer = fingerprint_and_ask(window, snapshot_ms);
+    let internal = sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT;
+    // SAFETY: both calls read heap statistics. The first is the open heap window's low, as the
+    // capture log reports it (audio_in.rs); the second walks the internal heaps once per lookup.
+    let (window_low, largest) = unsafe {
+        (
+            sys::heap_caps_get_minimum_free_size(internal),
+            sys::heap_caps_get_largest_free_block(internal),
+        )
+    };
+    LOOKUPS.finish(window_low, largest);
+    answer
+}
+
+fn fingerprint_and_ask(window: &[i16], snapshot_ms: u128) -> Outcome {
+    let started = Instant::now();
     let signature = SignatureGenerator::make_signature_from_buffer(window);
     let uri = match signature.encode_to_uri() {
         Ok(uri) => uri,
@@ -157,17 +172,6 @@ fn ask_shazam(window: &[i16], snapshot_ms: u128) -> Outcome {
     drop(signature);
     drop(uri);
     let answer = shazam_http::recognize(&request);
-    drop(request);
-    let internal = sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT;
-    // SAFETY: both calls read heap statistics. The first is the open heap window's low, as the
-    // capture log reports it (audio_in.rs); the second walks the internal heaps once per lookup.
-    let (window_low, largest) = unsafe {
-        (
-            sys::heap_caps_get_minimum_free_size(internal),
-            sys::heap_caps_get_largest_free_block(internal),
-        )
-    };
-    LOOKUPS.finish(window_low, largest);
     // The key alone identifies a match; the song's other fields are the "now playing:" line's job.
     let label = match &answer {
         Outcome::Match(song) => format!("Match {{ key: {:?} }}", song.key),

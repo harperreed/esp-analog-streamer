@@ -1,5 +1,5 @@
 // ABOUTME: Sends mbedTLS's allocations on the recognizer's thread to PSRAM and every other task's to internal RAM.
-// ABOUTME: The Shazam lookup is the only TLS session; the Wi-Fi supplicant's key material uses mbedTLS on other tasks.
+// ABOUTME: The Shazam lookup is the only TLS session; the Wi-Fi supplicant's big numbers and ciphers use mbedTLS on other tasks.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -29,10 +29,11 @@ pub fn install() {
 ///
 /// That thread's TLS state is then unreachable while the flash cache is off, like a PSRAM
 /// stack (`ThreadSpec::spawn_with_psram_stack`), and the same rules keep it safe: the thread
-/// starts no flash operation, and nothing but that thread touches the blocks. ESP-IDF's
-/// ESP32 AES, SHA and big-number drivers copy operands into registers on the calling task and
-/// their interrupt only gives a semaphore; mbedTLS holds no lock or atomic in its blocks
-/// (`CONFIG_MBEDTLS_THREADING_C` is off).
+/// starts no flash operation, and nothing but that thread touches the blocks. The ESP32's
+/// AES, SHA and big-number hardware has no interrupt and no DMA here: ESP-IDF copies operands
+/// into registers on the calling task (`mbedtls/port/aes/block/esp_aes.c`,
+/// `sha/parallel_engine/sha.c`, `bignum/esp_bignum.c`). mbedTLS holds no lock or atomic in its
+/// blocks (`CONFIG_MBEDTLS_THREADING_C` is off).
 ///
 /// Security: PSRAM is on an external SPI bus a probe can read. Session keys and decrypted
 /// records of this thread's TLS sessions are there, which Doctor Biz accepted for the Shazam
@@ -46,7 +47,10 @@ pub fn use_psram_on_this_thread() {
 }
 
 /// mbedTLS's calloc. No fallback either way: the recognizer's TLS must not eat internal RAM
-/// when PSRAM is short, and no other task's keys may leave the chip when internal RAM is.
+/// when PSRAM is short, and other tasks' mbedTLS state must not leave the chip when internal
+/// RAM is. This covers what mbedTLS allocates (big numbers, curve points, cipher contexts).
+/// The supplicant's own buffers use plain malloc (`wpa_supplicant/port/include/os.h:215-225`),
+/// which falls back to PSRAM when internal RAM is short, as it does on main.
 unsafe extern "C" fn calloc(count: usize, size: usize) -> *mut c_void {
     // Both reads are a few instructions; mbedTLS never allocates from an interrupt.
     let psram = sys::xTaskGetCurrentTaskHandle() == PSRAM_TASK.load(Ordering::Relaxed);
