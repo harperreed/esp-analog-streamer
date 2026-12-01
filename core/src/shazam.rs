@@ -2,7 +2,7 @@
 // ABOUTME: Mirrors SongRec's communication.rs; callers pass in time, UUIDs and user agent so tests can pin them.
 
 use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 const RECOGNIZE_URL: &str = "https://amp.shazam.com/discovery/v5/en/US/android/-/tag/";
 const RECOGNIZE_QUERY: &str =
@@ -146,267 +146,233 @@ impl std::error::Error for ParseError {}
 /// Reads the song straight out of the text. A real match is 9 KB of JSON with 170 values; a
 /// tree of all of them took 300 small allocations, which the board serves from internal RAM.
 pub fn parse_response(body: &[u8]) -> Result<Option<Song>, ParseError> {
-    let Any(reply) = serde_json::from_slice::<Any<Reply>>(body).map_err(|_| ParseError::NotJson)?;
+    let mut reply = Reply::default();
+    let mut json = serde_json::Deserializer::from_slice(body);
+    Walk {
+        reply: &mut reply,
+        place: Place::Reply,
+    }
+    .deserialize(&mut json)
+    .and_then(|()| json.end())
+    .map_err(|_| ParseError::NotJson)?;
     if !reply.is_object {
         return Err(ParseError::NotAnObject);
     }
-    let Some(track) = reply.track else {
+    if !reply.has_track {
         return Ok(None);
-    };
+    }
     Ok(Some(Song {
-        key: track.key.ok_or(ParseError::MissingField("track.key"))?,
-        title: track.title.ok_or(ParseError::MissingField("track.title"))?,
-        artist: track
+        key: reply.key.ok_or(ParseError::MissingField("track.key"))?,
+        title: reply.title.ok_or(ParseError::MissingField("track.title"))?,
+        artist: reply
             .subtitle
             .ok_or(ParseError::MissingField("track.subtitle"))?,
-        album: track.album,
-        cover_url: track.cover_url,
-        shazam_url: track.url,
+        album: reply.album.flatten(),
+        cover_url: reply.cover_url,
+        shazam_url: reply.url,
     }))
 }
 
-/// What a JSON value of any type contributes to `Self`. Whatever a type does not ask for is
-/// read and dropped, so a field of an unexpected type counts as absent instead of failing the
-/// document. A repeated key replaces the earlier one, as a JSON map would.
-trait Lenient: Default {
-    const FIELDS: &'static [&'static str] = &[];
-    /// The value of `FIELDS[index]`. Must read the value.
-    fn field<'de, A: MapAccess<'de>>(
-        &mut self,
-        _index: usize,
-        map: &mut A,
-    ) -> Result<(), A::Error> {
-        map.next_value::<Any<Nothing>>().map(|_| ())
-    }
-    /// One array element. Must read the element.
-    fn element<'de, D: Deserializer<'de>>(&mut self, element: D) -> Result<(), D::Error> {
-        Any::<Nothing>::deserialize(element).map(|_| ())
-    }
-    fn text(&mut self, _text: &str) {}
-    fn object(&mut self) {}
+/// What the document has said so far. A field of an unexpected type counts as absent instead
+/// of failing the document, and a repeated key replaces the earlier one, as a JSON map would.
+#[derive(Default)]
+struct Reply {
+    is_object: bool,
+    /// The `track` key is present, whatever its value.
+    has_track: bool,
+    key: Option<String>,
+    title: Option<String>,
+    subtitle: Option<String>,
+    url: Option<String>,
+    cover_url: Option<String>,
+    /// The first "Album" item of the SONG sections decides, even when its text is not a string:
+    /// then this is `Some(None)`.
+    album: Option<Option<String>>,
+    // The value being read, one level each: a section, its metadata list, an item, a string.
+    section_type: Option<String>,
+    section_album: Option<Option<String>>,
+    metadata_album: Option<Option<String>>,
+    item_title: Option<String>,
+    item_text: Option<String>,
+    text: Option<String>,
 }
 
-struct Any<T>(T);
+/// Where in the document a value sits. Only these places contribute; everything under
+/// `Other` is read and dropped.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Reply,
+    Track,
+    Images,
+    Sections,
+    Section,
+    Metadata,
+    Item,
+    Text,
+    Other,
+}
 
-impl<'de, T: Lenient> Deserialize<'de> for Any<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+impl Place {
+    fn fields(self) -> &'static [(&'static str, Place)] {
+        match self {
+            Place::Reply => &[("track", Place::Track)],
+            Place::Track => &[
+                ("key", Place::Text),
+                ("title", Place::Text),
+                ("subtitle", Place::Text),
+                ("url", Place::Text),
+                ("images", Place::Images),
+                ("sections", Place::Sections),
+            ],
+            Place::Images => &[("coverart", Place::Text)],
+            Place::Section => &[("type", Place::Text), ("metadata", Place::Metadata)],
+            Place::Item => &[("title", Place::Text), ("text", Place::Text)],
+            _ => &[],
+        }
+    }
+}
+
+/// Reads one value of any type. One visitor serves every place, so serde_json's value parser
+/// is compiled once: a visitor per place cost 14 KB of flash.
+struct Walk<'a> {
+    reply: &'a mut Reply,
+    place: Place,
+}
+
+impl Walk<'_> {
+    fn child(&mut self, place: Place) -> Walk<'_> {
+        Walk {
+            reply: self.reply,
+            place,
+        }
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for Walk<'_> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
         // `deserialize_any` checks every value as fully as building a tree of them would.
-        deserializer.deserialize_any(AnyVisitor(T::default()))
+        deserializer.deserialize_any(self)
     }
 }
 
-struct AnyVisitor<T>(T);
-
-impl<'de, T: Lenient> Visitor<'de> for AnyVisitor<T> {
-    type Value = Any<T>;
+impl<'de> Visitor<'de> for Walk<'_> {
+    type Value = ();
 
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("any JSON value")
     }
-    fn visit_bool<E>(self, _: bool) -> Result<Any<T>, E> {
-        Ok(Any(self.0))
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
     }
-    fn visit_i64<E>(self, _: i64) -> Result<Any<T>, E> {
-        Ok(Any(self.0))
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
     }
-    fn visit_u64<E>(self, _: u64) -> Result<Any<T>, E> {
-        Ok(Any(self.0))
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+        Ok(())
     }
-    fn visit_f64<E>(self, _: f64) -> Result<Any<T>, E> {
-        Ok(Any(self.0))
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
     }
-    fn visit_unit<E>(self) -> Result<Any<T>, E> {
-        Ok(Any(self.0))
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
     }
-    fn visit_str<E>(mut self, text: &str) -> Result<Any<T>, E> {
-        self.0.text(text);
-        Ok(Any(self.0))
+    fn visit_str<E>(self, text: &str) -> Result<(), E> {
+        if self.place == Place::Text {
+            self.reply.text = Some(text.to_owned());
+        }
+        Ok(())
     }
-    fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<Any<T>, A::Error> {
-        while seq.next_element_seed(Element(&mut self.0))?.is_some() {}
-        Ok(Any(self.0))
-    }
-    fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<Any<T>, A::Error> {
-        self.0.object();
-        while let Some(index) = map.next_key_seed(FieldIndex(T::FIELDS))? {
-            match index {
-                Some(index) => self.0.field(index, &mut map)?,
-                None => {
-                    map.next_value::<Any<Nothing>>()?;
+
+    fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
+        match self.place {
+            Place::Sections => loop {
+                (self.reply.section_type, self.reply.section_album) = (None, None);
+                if seq.next_element_seed(self.child(Place::Section))?.is_none() {
+                    return Ok(());
                 }
+                let reply = &mut *self.reply;
+                if reply.album.is_none() && reply.section_type.as_deref() == Some("SONG") {
+                    reply.album = reply.section_album.take();
+                }
+            },
+            Place::Metadata => loop {
+                (self.reply.item_title, self.reply.item_text) = (None, None);
+                if seq.next_element_seed(self.child(Place::Item))?.is_none() {
+                    return Ok(());
+                }
+                let reply = &mut *self.reply;
+                if reply.metadata_album.is_none() && reply.item_title.as_deref() == Some("Album") {
+                    reply.metadata_album = Some(reply.item_text.take());
+                }
+            },
+            _ => {
+                while seq.next_element_seed(self.child(Place::Other))?.is_some() {}
+                Ok(())
             }
         }
-        Ok(Any(self.0))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<(), A::Error> {
+        let place = self.place;
+        if place == Place::Reply {
+            self.reply.is_object = true;
+        }
+        while let Some(field) = map.next_key_seed(Field(place.fields()))? {
+            let Some(field) = field else {
+                map.next_value_seed(self.child(Place::Other))?;
+                continue;
+            };
+            let reply = &mut *self.reply;
+            // Forget what an earlier value under this key said.
+            match (place, field) {
+                (Place::Reply, _) => {
+                    *reply = Reply {
+                        is_object: true,
+                        has_track: true,
+                        ..Reply::default()
+                    }
+                }
+                (Place::Track, 4) => reply.cover_url = None,
+                (Place::Track, 5) => reply.album = None,
+                _ => reply.text = None,
+            }
+            map.next_value_seed(self.child(place.fields()[field].1))?;
+            let reply = &mut *self.reply;
+            match (place, field) {
+                (Place::Track, 0) => reply.key = reply.text.take(),
+                (Place::Track, 1) => reply.title = reply.text.take(),
+                (Place::Track, 2) => reply.subtitle = reply.text.take(),
+                (Place::Track, 3) => reply.url = reply.text.take(),
+                (Place::Images, _) => reply.cover_url = reply.text.take(),
+                (Place::Section, 0) => reply.section_type = reply.text.take(),
+                (Place::Section, _) => reply.section_album = reply.metadata_album.take(),
+                (Place::Item, 0) => reply.item_title = reply.text.take(),
+                (Place::Item, _) => reply.item_text = reply.text.take(),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 }
 
-struct Element<'a, T>(&'a mut T);
+/// Finds an object key among a place's fields without copying it.
+struct Field(&'static [(&'static str, Place)]);
 
-impl<'de, T: Lenient> DeserializeSeed<'de> for Element<'_, T> {
-    type Value = ();
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-        self.0.element(deserializer)
-    }
-}
-
-/// Finds an object key among the wanted names without copying it.
-struct FieldIndex(&'static [&'static str]);
-
-impl<'de> DeserializeSeed<'de> for FieldIndex {
+impl<'de> DeserializeSeed<'de> for Field {
     type Value = Option<usize>;
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Option<usize>, D::Error> {
         deserializer.deserialize_str(self)
     }
 }
 
-impl Visitor<'_> for FieldIndex {
+impl Visitor<'_> for Field {
     type Value = Option<usize>;
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("an object key")
     }
     fn visit_str<E>(self, key: &str) -> Result<Option<usize>, E> {
-        Ok(self.0.iter().position(|field| *field == key))
-    }
-}
-
-#[derive(Default)]
-struct Nothing;
-
-impl Lenient for Nothing {}
-
-/// `Some` only for a JSON string.
-#[derive(Default)]
-struct Text(Option<String>);
-
-impl Lenient for Text {
-    fn text(&mut self, text: &str) {
-        self.0 = Some(text.to_owned());
-    }
-}
-
-fn text<'de, A: MapAccess<'de>>(map: &mut A) -> Result<Option<String>, A::Error> {
-    Ok(map.next_value::<Any<Text>>()?.0 .0)
-}
-
-#[derive(Default)]
-struct Reply {
-    is_object: bool,
-    /// `Some` when the key is present, whatever its value.
-    track: Option<Track>,
-}
-
-impl Lenient for Reply {
-    const FIELDS: &'static [&'static str] = &["track"];
-    fn field<'de, A: MapAccess<'de>>(&mut self, _: usize, map: &mut A) -> Result<(), A::Error> {
-        self.track = Some(map.next_value::<Any<Track>>()?.0);
-        Ok(())
-    }
-    fn object(&mut self) {
-        self.is_object = true;
-    }
-}
-
-#[derive(Default)]
-struct Track {
-    key: Option<String>,
-    title: Option<String>,
-    subtitle: Option<String>,
-    url: Option<String>,
-    cover_url: Option<String>,
-    album: Option<String>,
-}
-
-impl Lenient for Track {
-    const FIELDS: &'static [&'static str] =
-        &["key", "title", "subtitle", "url", "images", "sections"];
-    fn field<'de, A: MapAccess<'de>>(&mut self, index: usize, map: &mut A) -> Result<(), A::Error> {
-        match index {
-            0 => self.key = text(map)?,
-            1 => self.title = text(map)?,
-            2 => self.subtitle = text(map)?,
-            3 => self.url = text(map)?,
-            4 => self.cover_url = map.next_value::<Any<Images>>()?.0.coverart,
-            _ => self.album = map.next_value::<Any<Sections>>()?.0.album.flatten(),
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Images {
-    coverart: Option<String>,
-}
-
-impl Lenient for Images {
-    const FIELDS: &'static [&'static str] = &["coverart"];
-    fn field<'de, A: MapAccess<'de>>(&mut self, _: usize, map: &mut A) -> Result<(), A::Error> {
-        self.coverart = text(map)?;
-        Ok(())
-    }
-}
-
-/// The first "Album" item of the SONG sections decides, even when its text is not a string.
-#[derive(Default)]
-struct Sections {
-    album: Option<Option<String>>,
-}
-
-impl Lenient for Sections {
-    fn element<'de, D: Deserializer<'de>>(&mut self, element: D) -> Result<(), D::Error> {
-        let Any(section) = Any::<Section>::deserialize(element)?;
-        if self.album.is_none() && section.kind.as_deref() == Some("SONG") {
-            self.album = section.album;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Section {
-    kind: Option<String>,
-    album: Option<Option<String>>,
-}
-
-impl Lenient for Section {
-    const FIELDS: &'static [&'static str] = &["type", "metadata"];
-    fn field<'de, A: MapAccess<'de>>(&mut self, index: usize, map: &mut A) -> Result<(), A::Error> {
-        match index {
-            0 => self.kind = text(map)?,
-            _ => self.album = map.next_value::<Any<Metadata>>()?.0.album,
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Metadata {
-    album: Option<Option<String>>,
-}
-
-impl Lenient for Metadata {
-    fn element<'de, D: Deserializer<'de>>(&mut self, element: D) -> Result<(), D::Error> {
-        let Any(item) = Any::<Item>::deserialize(element)?;
-        if self.album.is_none() && item.title.as_deref() == Some("Album") {
-            self.album = Some(item.text);
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Item {
-    title: Option<String>,
-    text: Option<String>,
-}
-
-impl Lenient for Item {
-    const FIELDS: &'static [&'static str] = &["title", "text"];
-    fn field<'de, A: MapAccess<'de>>(&mut self, index: usize, map: &mut A) -> Result<(), A::Error> {
-        match index {
-            0 => self.title = text(map)?,
-            _ => self.text = text(map)?,
-        }
-        Ok(())
+        Ok(self.0.iter().position(|(field, _)| *field == key))
     }
 }
 
@@ -603,6 +569,8 @@ mod tests {
             r#"{"track":{"key":"1","title":"T","subtitle":null}}"#,
             r#"{"track":{"key":"1","title":"T","subtitle":"A","images":"x","url":3}}"#,
             r#"{"track":{"key":"1","title":"T","subtitle":"A","images":{"coverart":["x"]}}}"#,
+            r#"{"track":{"key":"1","title":"T","subtitle":"A","images":{"coverart":"https://a"},"images":"x"}}"#,
+            r#"{"track":{"key":"1","title":"T","subtitle":"A","images":{"coverart":"https://a","coverart":1}}}"#,
             r#"{"track":{"key":"1","title":"T","subtitle":"A","sections":{"type":"SONG"}}}"#,
             // Keys in the other order, a section that is not a song, and items that are not objects.
             r#"{"track":{"sections":[3,{"metadata":[{"title":"Album","text":"No"}],"type":"VIDEO"},
