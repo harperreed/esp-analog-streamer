@@ -24,6 +24,10 @@ pub type SharedStore = Arc<Mutex<SongStore>>;
 const TICK: Duration = Duration::from_millis(250);
 
 /// Runs on core 1, leaving core 0 to Wi-Fi and audio while a fingerprint takes seconds.
+///
+/// The stack is in PSRAM, so nothing on this thread may start a flash operation
+/// (`ThreadSpec::spawn_with_psram_stack`). It reads the ring and the song store, computes,
+/// logs to the UART and talks to Shazam over sockets; settings and OTA live on other tasks.
 pub fn spawn(ring: SharedRing, store: SharedStore, config: PolicyConfig) -> Result<()> {
     ThreadSpec {
         name: c"recognizer",
@@ -32,10 +36,15 @@ pub fn spawn(ring: SharedRing, store: SharedStore, config: PolicyConfig) -> Resu
         // Fingerprint, JSON and the TLS handshake all run on this stack.
         stack_bytes: 32 * 1024,
     }
-    .spawn(move || run(ring, store, config))
+    .spawn_with_psram_stack(move || run(ring, store, config))
 }
 
 fn run(ring: SharedRing, store: SharedStore, config: PolicyConfig) {
+    let stack_probe = 0u8;
+    // SAFETY: classifies an address; the pointer is not dereferenced.
+    let in_psram =
+        unsafe { esp_idf_svc::sys::esp_ptr_external_ram(std::ptr::from_ref(&stack_probe).cast()) };
+    log::info!("recognizer: stack in PSRAM: {in_psram}");
     task_stacks::record_recognizer();
     let boot = Instant::now();
     let now_ms = || boot.elapsed().as_millis() as u64;
@@ -66,7 +75,7 @@ fn run(ring: SharedRing, store: SharedStore, config: PolicyConfig) {
                 let snapshot_ms = snapshot(&ring, &mut window);
                 if recognition_admission::admit(&mut policy, config, window.len()) {
                     let outcome = ask_shazam(&window, snapshot_ms);
-                    // Once per ask, not per tick: the scan walks the unused stack.
+                    // Once per ask, not per tick: the scan walks the unused stack in PSRAM.
                     task_stacks::record_recognizer();
                     let current_key = store
                         .lock()
