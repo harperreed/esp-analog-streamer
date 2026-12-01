@@ -1,7 +1,7 @@
 /* ABOUTME: Shared board-local styles for the Playback, Settings and System pages: a studio-sign plate over plain controls.
  * ABOUTME: Light and dark walls share one set of plate colours; the condensed display face is optional and falls back cleanly. */
 /* When the web face cannot load, a local face stands in at a size that keeps the sign words about as wide. */
-@font-face { font-family: "Sign Fallback"; src: local("Arial Narrow"), local("Roboto Condensed"), local("Liberation Sans Narrow"), local("Arial"), local("Noto Sans"); size-adjust: 80%; }
+@font-face { font-family: "Sign Fallback"; font-weight: 600 700; size-adjust: 80%; src: local("Arial Narrow Bold"), local("ArialNarrow-Bold"), local("Roboto Condensed Bold"), local("Liberation Sans Narrow Bold"), local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Neue Bold"), local("HelveticaNeue-Bold"), local("Roboto Bold"), local("Noto Sans Bold"), local("Liberation Sans Bold"); }
 :root {
   color-scheme: light dark;
   --wall: #ecede6; --panel: #f8f8f3; --ink: #16201b; --ink-2: #47534d; --rule: #c6cabf;
