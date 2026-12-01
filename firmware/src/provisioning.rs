@@ -305,6 +305,10 @@ impl Service {
 ///   sent then are tried at once.
 /// - Credentials carried by a restart: tried first, once. If they fail, the stored record is
 ///   applied again.
+/// - No stored record, but credentials that earlier firmware left in the Wi-Fi driver: tried
+///   once and saved if they connect, so an update over the air needs no USB step.
+/// - No stored record and an update image still pending verification: if nothing connects, the
+///   board restarts and the bootloader returns to the previous image.
 ///
 /// `carried` is what `take_carried` returned at the start of the boot. `recorded` is the mode
 /// the boot record selected. The phase runs under the task watchdog
@@ -318,7 +322,7 @@ pub fn run(
 ) -> Result<ConfiguredNetwork> {
     let store = Store::open(nvs.clone())?;
     let stored = store.load()?;
-    let mut station = net::open_station(modem, sysloop, nvs)?;
+    let mut station = net::open_station(modem, sysloop, nvs, stored.is_some())?;
     let hostname = hostname(&station.mac()?);
     let info = DeviceInfo::new(
         FIRMWARE_NAME,
@@ -340,11 +344,20 @@ pub fn run(
     let provisioned = service.controller.is_provisioned();
     health::set_provisioned(provisioned);
     let mut waiting = health::begin_setup(boot_mode(recorded, provisioned));
+    // An update over the air from firmware that compiled its credentials in: the driver still
+    // holds them. They are tried like carried ones and saved only if they connect.
+    let earlier = station
+        .take_earlier_credentials()
+        .filter(|_| carried.is_none());
+    // An update that cannot reach a network cannot prove itself, and nobody may be near the
+    // board. Restarting a pending image makes the bootloader return to the previous one.
+    let must_connect = !provisioned && crate::ota::running_pending();
     log::info!(
-        "setup: provisioned={provisioned} carried_settings={} name={hostname}",
-        carried.is_some()
+        "setup: provisioned={provisioned} carried_settings={} earlier_settings={} pending_image={must_connect} name={hostname}",
+        carried.is_some(),
+        earlier.is_some()
     );
-    if let Some(credentials) = carried {
+    if let Some(credentials) = carried.or(earlier) {
         service
             .events
             .push_back(Event::Command(Command::WifiSettings {
@@ -361,6 +374,11 @@ pub fn run(
         let now_ms = health::now_ms();
         if service.poll(&mut station, now_ms) {
             break;
+        }
+        if must_connect && service.trial.is_none() && !service.controller.is_provisioned() {
+            log::error!("setup: this update has no Wi-Fi settings that connect; returning to the previous image");
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            health::restart(Reason::Planned)
         }
         if now_ms.saturating_sub(fed_ms) >= 1_000 {
             fed_ms = now_ms;

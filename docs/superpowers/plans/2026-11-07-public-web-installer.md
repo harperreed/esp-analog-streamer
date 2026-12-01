@@ -28,7 +28,8 @@
 - **Decision: log lines end in `\n`.** A binary-safe console needs the VFS line-ending translation off in both directions. Harness fixtures captured with `\r\n` are not rechecked against a board.
 - **Open: scripts that default to `esp-shazam.local`.** The name is now `esp-shazam-<station MAC>`. `retention-check`, `http-probe`, `stream-churn`, `fault-check`, `stream_check.py`, `stream_soak.py`, `encoder_fault_check.py` and `fault_check.py` still default to the old name and need HOST given.
 - **Decision: credentials ride the restart in RTC memory.** A running board that receives new credentials replies "provisioning", keeps them in RTC no-init memory with a CRC, and restarts into setup mode through `health::restart(Reason::Planned)`. Setup mode tries them once and wipes the RTC copy. The person types the password once. This replaces Task 3's "store only the marker; the client resends" step. Nothing unvalidated reaches flash.
-- **Hardware.** The A1S at 192.168.23.154 (MAC 70:4b:ca:87:1e:48) runs this firmware, ELF 19e61bc5, provisioned over USB. Any other board with compiled-in credentials needs a USB flash and one USB provisioning step; an over-the-air update would roll back (`docs/usb-setup.md`).
+- **Hardware.** The A1S at 192.168.23.154 (MAC 70:4b:ca:87:1e:48) runs this firmware, ELF 19e61bc5, provisioned over USB. Any other board with compiled-in credentials updates over the air (`docs/usb-setup.md`).
+- **Requirement from Doctor Biz (2026-11-30).** "we need to be able to update firmware without having access to usb". Done on `feat/wifi-import`: the first boot imports the old driver's saved credentials, and a pending image that cannot connect rolls back. Accepted on the A1S from its restored pre-migration flash; see the evidence file's "Update over the air from earlier firmware" section.
 
 ## Fit with the health supervisor (merged 2026-11-30, `docs/superpowers/plans/2026-11-29-health-supervisor.md`)
 

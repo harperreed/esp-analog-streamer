@@ -1583,9 +1583,10 @@ Read from source and built; no board has run it (`docs/usb-setup.md`).
   translation both ways, so application log lines end in `\n`, not `\r\n`. It also makes stdin
   non-blocking. Nothing drains the UART's 128-byte receive FIFO between reads: the main task
   must keep polling every 10 ms (`health::SERIAL_POLL`), in setup and in `health::supervise`.
-- **Never update a compiled-credentials board to this firmware over the air.** The new image
-  boots without settings, stays pending, and the reset from opening the USB port rolls it
-  back. Flash it over USB, then provision.
+- **Updates must never need USB (Doctor Biz, 2026-11-30).** A board with compiled-in
+  credentials takes this firmware over the air: the first boot imports the credentials the
+  old Wi-Fi driver saved (`net::driver_credentials`). A pending image with no settings that
+  connect restarts at once, so the bootloader rolls back. Keep both rules when changing setup.
 - **`esp-shazam.local` is gone.** The name is `esp-shazam-<station MAC>`. Scripts that default
   to the old name need HOST. A USB scan takes the radio off its channel for about 2.4 s, and a
   browser setup dialog scans every few seconds: expect stream gaps while one is open.

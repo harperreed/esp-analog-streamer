@@ -35,6 +35,8 @@ opt-level = "z"
 ota-rollback-probe = []
 # Hardware acceptance only: GET /api/health-probe/{hang,fail,encoder} forces a hung main task, a counted health restart or a stopped encoder.
 health-probe = []
+# Hardware acceptance only: ignores the Wi-Fi credentials earlier firmware left in the driver, so an update over the air must roll back.
+wifi-import-probe = []
 # Bounded startup capture observation; absent from normal firmware.
 startup-capture-trace = []
 # Low-rate permanent admission worker resource diagnostic; absent by default.

@@ -60,15 +60,20 @@ its new name as their HOST argument.
 
 ## Moving an existing board to this firmware
 
-A board that ran a firmware with compiled-in Wi-Fi settings needs one USB setup step.
+A board that ran a firmware with compiled-in Wi-Fi settings can take this firmware over the
+air: `scripts/ota-push HOST IMAGE`. No USB step is needed.
 
-1. Flash this firmware over USB: `scripts/flash`. Do not update over the air. An image that
-   arrives over the air stays "pending" until the network has been up for 60 s. A board
-   without settings is not on the network, and opening the USB port resets it. The bootloader
-   then rolls back to the old image.
-2. Run `scripts/improv-serial provision` as above.
-3. Delete `wifi_ssid`, `wifi_pass` and `hostname` from your `firmware/cfg.toml`. The build
-   ignores them, but they no longer belong there.
+- The earlier firmware left its network name and password in the Wi-Fi driver's own storage.
+  On its first boot without a stored record, this firmware tries them once. If they connect,
+  it saves them as the stored record. The next boot removes the driver's copy.
+- If they do not connect, or the driver holds none, an image that arrived over the air
+  restarts at once. It is still pending, so the bootloader returns to the earlier image and
+  the board comes back on its old network.
+- A board flashed over USB has no pending image. Without settings that connect it waits for
+  `scripts/improv-serial provision`.
+
+Delete `wifi_ssid`, `wifi_pass` and `hostname` from your `firmware/cfg.toml`. The build
+ignores them, but they no longer belong there.
 
 The Wi-Fi driver no longer saves settings of its own. On its first boot this firmware
 replaces the old driver-saved copy with an empty one.

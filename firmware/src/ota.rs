@@ -129,6 +129,13 @@ pub fn status(token_configured: bool) -> Result<Option<Status>> {
     }))
 }
 
+/// True while the running image came from an update and has not yet been marked valid. A reset
+/// in that state makes the bootloader return to the previous image.
+pub fn running_pending() -> bool {
+    let running = claim().and_then(|mut guard| Ok(open(&mut guard)?.get_running_slot()?));
+    matches!(running, Ok(slot) if matches!(slot.state, SlotState::Unverified))
+}
+
 /// Marks this boot's image valid after HEALTHY_AFTER of continuous Wi-Fi. The thread (and its internal-RAM stack)
 /// exists only while the running slot is still pending verification: an image flashed over USB or already marked
 /// valid has nothing to prove, and internal RAM is the scarcest thing on this board.
