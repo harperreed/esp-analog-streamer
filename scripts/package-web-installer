@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# ABOUTME: Builds, checks and activates public Linecast release bundles for the web installer; never contacts a board.
+# ABOUTME: Usage: scripts/package-web-installer build --board a1s --out DIR | verify --release DIR | activate --release DIR --acceptance FILE --catalog FILE
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "${1:-}" = build ]; then
+    # cargo, cmake, ninja, ldproxy and the pinned espflash, as scripts/flash loads them
+    mise_env="$(cd "$repo" && mise env -s bash)" || { echo "FAIL  mise   (run: mise trust && mise install)" >&2; exit 1; }
+    eval "$mise_env"
+    if [ -f "$HOME/export-esp.sh" ]; then . "$HOME/export-esp.sh"; fi
+fi
+exec uv run --quiet --project "$repo" --locked python3 "$repo/scripts/package_web_installer.py" "$@"

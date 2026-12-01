@@ -1,0 +1,11 @@
+{
+  "source_revision": "770e3a6687f44a4dfd772437d2517d45788491b8",
+  "version": "0.1.0",
+  "elf_sha256": "ef7d06ab8c8f55f2c0710f3e297557e182ba7bdeffa8d1083cad2a7de700031c",
+  "app_bytes": 1689344,
+  "espflash": "espflash 4.6.0",
+  "public_config_sha256": "459977dfd1146882514ba645edb9951a11d063fba685402d20f361bd85991fac",
+  "bootloader_sha256": "5f4b8f6854be4919fd965bca6c8b01dbbf02f76c8ba81e378479115f701f75a8",
+  "partition_table_sha256": "1f632ac4a2b1dfb07eb10d1dca61cc63b73e6566a6a07cfadecbaa4fa4d6d9c8",
+  "app_head_sha256": "7e67a579048cb4b74e70a0b1c0813c3c0ac3648d08db0a23da25f75b7f844a32"
+}

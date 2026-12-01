@@ -439,39 +439,7 @@
             "decisions": {
               "type": "array",
               "items": {
-                "description": "A person's recorded decision that one distribution requirement is satisfied. reference is a repository path.",
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "requirement",
-                  "decision",
-                  "decided_by",
-                  "date",
-                  "reference"
-                ],
-                "properties": {
-                  "requirement": {
-                    "enum": [
-                      "relink-recipient-rebuild",
-                      "license-compatibility",
-                      "sdk-and-dependency-sources"
-                    ]
-                  },
-                  "decision": {
-                    "const": "accepted"
-                  },
-                  "decided_by": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "date": {
-                    "type": "string",
-                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-                  },
-                  "reference": {
-                    "$ref": "#/$defs/path"
-                  }
-                }
+                "$ref": "#/$defs/decision"
               }
             }
           }
@@ -684,40 +652,45 @@
         "decisions": {
           "type": "array",
           "items": {
-            "description": "A person's recorded decision that one distribution requirement is satisfied. reference is a repository path.",
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "requirement",
-              "decision",
-              "decided_by",
-              "date",
-              "reference"
-            ],
-            "properties": {
-              "requirement": {
-                "enum": [
-                  "relink-recipient-rebuild",
-                  "license-compatibility",
-                  "sdk-and-dependency-sources"
-                ]
-              },
-              "decision": {
-                "const": "accepted"
-              },
-              "decided_by": {
-                "type": "string",
-                "minLength": 1
-              },
-              "date": {
-                "type": "string",
-                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-              },
-              "reference": {
-                "$ref": "#/$defs/path"
-              }
-            }
+            "$ref": "#/$defs/decision"
           }
+        }
+      }
+    },
+    "decision": {
+      "description": "A person's recorded decision that one distribution requirement is satisfied. reference is a repository path.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requirement",
+        "decision",
+        "decided_by",
+        "date",
+        "reference"
+      ],
+      "properties": {
+        "requirement": {
+          "enum": [
+            "relink-recipient-rebuild",
+            "license-compatibility",
+            "sdk-and-dependency-sources",
+            "source-bundle-contents",
+            "build-machine-paths"
+          ]
+        },
+        "decision": {
+          "const": "accepted"
+        },
+        "decided_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "reference": {
+          "$ref": "#/$defs/path"
         }
       }
     }
