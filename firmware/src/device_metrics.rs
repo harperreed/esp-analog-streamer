@@ -200,6 +200,53 @@ pub(crate) struct LastListenerDeparture {
     pub listener_stack_free_bytes: u32,
     pub stats: Option<DepartureStats>,
 }
+/// What the Sendspin source is doing; `off` is the family being absent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SendspinState {
+    Listening,
+    Connecting,
+    Connected,
+    Streaming,
+    Fault,
+}
+/// Why the last Sendspin connection ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SendspinEnd {
+    None,
+    /// The server closed the connection.
+    Peer,
+    /// The session ended it: a goodbye, a failed handshake, a timeout.
+    Session,
+    Network,
+    Send,
+    Receive,
+    /// The WebSocket framing was wrong or a message was too long.
+    ProtocolError,
+    /// The WebSocket upgrade was refused.
+    Refused,
+    /// The person turned the feature off or changed unpaired access.
+    Settings,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct Sendspin {
+    pub observed_device_us: u64,
+    pub state: SendspinState,
+    /// The open session is keyed by a pairing record.
+    pub paired: bool,
+    /// Connections that completed the WebSocket upgrade, since boot.
+    pub sessions: u32,
+    /// Connections refused: a bad upgrade, or a second server while one is connected.
+    pub refused: u32,
+    pub chunks: u64,
+    pub chunk_bytes: u64,
+    /// FLAC frames passed over because the connection fell behind live capture.
+    pub skipped_frames: u32,
+    pub last_end: SendspinEnd,
+    pub clock_error_us: u32,
+    pub stack_free_bytes: u32,
+}
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub(crate) struct Snapshot {
     pub capture: Option<Capture>,
@@ -208,6 +255,7 @@ pub(crate) struct Snapshot {
     pub encoder_loss: Option<Loss>,
     pub media_progress: Option<StageProgress>,
     pub last_listener_departure: Option<LastListenerDeparture>,
+    pub sendspin: Option<Sendspin>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unavailable {
@@ -230,6 +278,7 @@ impl Cache {
                 encoder_loss: None,
                 media_progress: None,
                 last_listener_departure: None,
+                sendspin: None,
             }),
         }
     }
@@ -283,6 +332,16 @@ impl Cache {
         match self.storage.try_lock() {
             Ok(mut snapshot) => {
                 snapshot.media_progress = Some(value);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+    /// `None` when the source is turned off.
+    pub fn publish_sendspin(&self, value: Option<Sendspin>) -> bool {
+        match self.storage.try_lock() {
+            Ok(mut snapshot) => {
+                snapshot.sendspin = value;
                 true
             }
             Err(_) => false,
@@ -342,9 +401,9 @@ struct Response<'a> {
 }
 const _: () = assert!(std::mem::size_of::<Response>() <= 768);
 // The maximal response (every counter at its type's maximum, both slots writing) serializes to
-// 4581 bytes; `maximal_response_fits` in core/tests/device_metrics.rs measures it. The host
+// 4894 bytes; `maximal_response_fits` in core/tests/device_metrics.rs measures it. The host
 // reader's cap must match: MAX_BODY_BYTES in scripts/device_metrics.py.
-pub(crate) const MAX_BODY_BYTES: usize = 4736;
+pub(crate) const MAX_BODY_BYTES: usize = 5120;
 #[derive(Debug)]
 pub(crate) enum ResponseError {
     Unavailable(Unavailable),

@@ -289,6 +289,7 @@ fn maximal_response_fits() {
     };
     cache.publish_listener_loss(loss);
     cache.publish_encoder_loss(loss);
+    cache.publish_sendspin(Some(maximal_sendspin()));
     let body = prepare_response(
         &cache,
         || u64::MAX,
@@ -327,7 +328,7 @@ fn maximal_response_fits() {
         std::mem::size_of::<Snapshot>(),
         std::mem::size_of::<Cache>()
     );
-    // The measured maximum is 4581 (firmware/src/device_metrics.rs MAX_BODY_BYTES); a silent
+    // The measured maximum is 4894 (firmware/src/device_metrics.rs MAX_BODY_BYTES); a silent
     // drift into the last 128 bytes of the cap fails here before it fails on the board.
     assert!(
         body.len() + 128 <= MAX_BODY_BYTES,
@@ -336,6 +337,86 @@ fn maximal_response_fits() {
     );
     let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(value["capture"]["read_frames"], u32::MAX);
+    assert_eq!(value["sendspin"]["chunk_bytes"], u64::MAX);
+}
+fn maximal_sendspin() -> Sendspin {
+    Sendspin {
+        observed_device_us: u64::MAX,
+        state: SendspinState::Connecting,
+        paired: false,
+        sessions: u32::MAX,
+        refused: u32::MAX,
+        chunks: u64::MAX,
+        chunk_bytes: u64::MAX,
+        skipped_frames: u32::MAX,
+        last_end: SendspinEnd::ProtocolError,
+        clock_error_us: u32::MAX,
+        stack_free_bytes: u32::MAX,
+    }
+}
+#[test]
+fn sendspin_is_null_until_published_and_reports_state_and_counters() {
+    let cache = Cache::new();
+    let read = |cache: &Cache| -> serde_json::Value {
+        serde_json::from_slice(
+            &prepare_response(
+                cache,
+                || 10,
+                None,
+                None,
+                None,
+                StackFree::default(),
+                || [listener_observation::Observation::default(); 2],
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    assert_eq!(read(&cache)["sendspin"], serde_json::Value::Null);
+    assert!(cache.publish_sendspin(Some(Sendspin {
+        observed_device_us: 9,
+        state: SendspinState::Streaming,
+        paired: true,
+        sessions: 2,
+        refused: 1,
+        chunks: 300,
+        chunk_bytes: 2_400_000,
+        skipped_frames: 4,
+        last_end: SendspinEnd::Peer,
+        clock_error_us: 130,
+        stack_free_bytes: 2_048,
+    })));
+    assert_eq!(
+        read(&cache)["sendspin"],
+        serde_json::json!({
+            "observed_device_us": 9, "state": "streaming", "paired": true, "sessions": 2,
+            "refused": 1, "chunks": 300, "chunk_bytes": 2_400_000, "skipped_frames": 4,
+            "last_end": "peer", "clock_error_us": 130, "stack_free_bytes": 2048,
+        })
+    );
+    // Turned off: the family goes back to null.
+    assert!(cache.publish_sendspin(None));
+    assert_eq!(read(&cache)["sendspin"], serde_json::Value::Null);
+    for (state, text) in [
+        (SendspinState::Listening, "listening"),
+        (SendspinState::Connecting, "connecting"),
+        (SendspinState::Connected, "connected"),
+        (SendspinState::Fault, "fault"),
+    ] {
+        assert_eq!(serde_json::to_value(state).unwrap(), text);
+    }
+    for (end, text) in [
+        (SendspinEnd::None, "none"),
+        (SendspinEnd::Session, "session"),
+        (SendspinEnd::Network, "network"),
+        (SendspinEnd::Send, "send"),
+        (SendspinEnd::Receive, "receive"),
+        (SendspinEnd::ProtocolError, "protocol_error"),
+        (SendspinEnd::Refused, "refused"),
+        (SendspinEnd::Settings, "settings"),
+    ] {
+        assert_eq!(serde_json::to_value(end).unwrap(), text);
+    }
 }
 #[test]
 fn health_record_does_not_replace_encoder_window() {

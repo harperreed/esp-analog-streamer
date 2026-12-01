@@ -1645,3 +1645,20 @@ Measured on the workstation with real builds; no board has run a candidate (`doc
   espflash that is not the pinned one.
 - **An export has no Git history, so the app descriptor's version reads `1`.** Identify a
   public image by its ELF SHA-256 and the Cargo version the board reports over Improv Serial.
+
+## Sendspin source: three things that cost time — 2026-12-01
+
+Built and host-tested; no board has run it (plan `2026-11-30-sendspin-source.md`).
+
+- **Code in `core/` is compiled at opt-level 3** (`firmware/Cargo.toml`, for the fingerprint), and so
+  is every generic it instantiates: serde readers, base64, formatting. The Sendspin protocol cost
+  111,792 bytes of image there and 69,808 as its own crate at "z" with a hand-written JSON reader.
+  Put new code that is not a hot path in its own crate. A serde-derived reader costs 1 to 3.5 KB
+  per message type at either level. An experiment with all of `core` at "s" took about 38 KB off
+  the rest of the image; not adopted, because the fingerprint and the encoder need the speed.
+- **`mbedtls_gcm_*` are macros here.** With hardware AES, `port/include/gcm_alt.h` maps them to
+  `esp_aes_gcm_*`, and bindgen only sees those. `mbedtls_ecp_mul` needs a random-number callback
+  and a clamped Curve25519 scalar. `firmware/src/sendspin_crypto.rs` has the working calls;
+  `CONFIG_MBEDTLS_HKDF_C` is off and not needed.
+- **Measure flash by symbol before guessing.** `nm -S --size-sort -C` on the ELF before and after,
+  grouped by crate, found the cost in minutes; the 35 to 60 KB estimate in the plan was wrong.

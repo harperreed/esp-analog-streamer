@@ -214,8 +214,71 @@ async function sendInput(gainDb) {
   }
 }
 $('input-gain')?.addEventListener('change', () => sendInput(Number($('input-gain').value)));
-if ($('input-gain')) { refreshInput(); setInterval(refreshInput, 5000); }
-// System page: facts from four read-only endpoints, rendered as text. Numbers get units; nothing is interpreted.
+// Music Assistant (Sendspin source): two switches on Settings, three facts on System, one status for both.
+const SENDSPIN = { off: 'off', listening: 'waiting for Music Assistant', connecting: 'connecting',
+  connected: 'connected, waiting for Music Assistant to start it', streaming: 'sending audio', fault: 'cannot run' };
+let sendspinSeen = null;
+let sendspinBusy = false;
+let sendspinVersion = 0;
+const lockSendspin = (locked) => { for (const id of ['sendspin-enabled', 'sendspin-unpaired']) set(id, 'disabled', locked); };
+function renderSendspin(s) {
+  const o = s?.session;
+  const state = !s || !Object.prototype.hasOwnProperty.call(SENDSPIN, s.state) ? '?'
+    : s.state === 'connected' && !o?.source ? 'connected, not yet approved in Music Assistant'
+      : SENDSPIN[s.state] + (s.detail ? `: ${s.detail}` : '');
+  set('system-sendspin-state', 'textContent', state);
+  set('system-sendspin-paired', 'textContent', s ? String(s.paired_servers) : '?');
+  set('system-sendspin-session', 'textContent', !s ? '?' : !o ? 'none'
+    : `${o.paired ? 'paired' : 'unpaired access'}, ${o.streaming ? 'sending audio' : o.source ? 'connected' : 'not yet approved'}`);
+  if (!s) return;
+  sendspinSeen = s;
+  set('sendspin-status', 'textContent', state);
+  set('sendspin-enabled', 'checked', Boolean(s.enabled));
+  set('sendspin-unpaired', 'checked', Boolean(s.unpaired_access));
+  lockSendspin(sendspinBusy);
+}
+async function refreshSendspin() {
+  if (sendspinBusy) return;
+  const version = sendspinVersion;
+  try {
+    const response = await fetch('/api/sendspin', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    if (!response.ok) throw new Error();
+    const status = await response.json();
+    if (version === sendspinVersion) renderSendspin(status);
+  } catch (error) {
+    if (version !== sendspinVersion) return;
+    lockSendspin(true);
+    set('sendspin-status', 'textContent', 'no answer, retrying…');
+  }
+}
+// One request per change; the answer is the new status. A refusal puts the switch back to the last confirmed value.
+async function sendSendspin(change) {
+  if (sendspinBusy || !sendspinSeen) return;
+  sendspinBusy = true;
+  ++sendspinVersion;
+  lockSendspin(true);
+  let failure = '';
+  try {
+    const response = await fetch('/api/sendspin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change), signal: AbortSignal.timeout(5000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    sendspinSeen = result;
+  } catch (error) {
+    failure = error.message || 'Music Assistant request failed.';
+  }
+  sendspinBusy = false;
+  set('sendspin-error', 'textContent', failure);
+  renderSendspin(sendspinSeen);
+}
+$('sendspin-enabled')?.addEventListener('change', () => sendSendspin({ enabled: $('sendspin-enabled').checked }));
+$('sendspin-unpaired')?.addEventListener('change', () => sendSendspin({ unpaired_access: $('sendspin-unpaired').checked }));
+// The Settings page asks for input gain and the Music Assistant status on one five-second timer.
+const refreshSettings = () => { refreshInput(); refreshSendspin(); };
+if ($('input-gain')) { refreshSettings(); setInterval(refreshSettings, 5000); }
+// System page: facts from five read-only endpoints, rendered as text. Numbers get units; nothing is interpreted.
 const kb = (bytes) => (bytes == null ? '?' : `${(bytes / 1024).toFixed(1)} KB`);
 const seconds = (us) => {
   const s = Math.floor(us / 1e6);
@@ -326,11 +389,12 @@ async function refreshSystem() {
     return response.json();
   };
   try {
-    const [metrics, ota, input, health] = await Promise.all(['/api/metrics', '/api/ota', '/api/input', '/api/health'].map((url) => get(url).catch(() => null)));
+    const [metrics, ota, input, health, sendspin] = await Promise.all(['/api/metrics', '/api/ota', '/api/input', '/api/health', '/api/sendspin'].map((url) => get(url).catch(() => null)));
     renderHealth(health);
     // Safe mode serves no metrics: the page still shows health and the update slot.
     if (!metrics && health?.mode !== 'safe') throw new Error('/api/metrics');
     renderSystem(metrics, ota, input);
+    renderSendspin(sendspin);
     set('system-status', 'textContent', `updated ${new Date().toLocaleTimeString()}`);
   } catch (error) {
     set('system-status', 'textContent', 'board unreachable, retrying…');

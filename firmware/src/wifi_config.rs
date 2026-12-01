@@ -114,8 +114,13 @@ impl StringRecord {
     /// Replaces the record with `text`, which is wiped afterwards. On an error the old record
     /// is still the stored one.
     pub fn replace(&mut self, text: String) -> Result<()> {
-        let mut text = text.into_bytes();
+        // Copied once into a buffer of the final size: pushing the terminator onto the text
+        // itself could move it and leave the first copy behind, unwiped.
+        let mut original = text.into_bytes();
+        let mut text = Vec::with_capacity(original.len() + 1);
+        text.extend_from_slice(&original);
         text.push(0);
+        original.fill(0);
         // SAFETY: the handle is open for the life of `self.nvs`; the key and the value are
         // NUL-terminated and live across the call, which copies the value to flash.
         let written = esp!(unsafe {

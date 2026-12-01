@@ -1,5 +1,5 @@
 // ABOUTME: Firmware entry point: serial Wi-Fi setup, then LINE IN capture, clock, mDNS, the recognizer (unless cfg turns Shazam off), the web
-// ABOUTME: server and the LINE IN stream on port 8000; or, after repeated failures, safe mode. The main thread ends up supervising health, Wi-Fi and USB setup.
+// ABOUTME: server, the LINE IN stream on port 8000 and the optional Sendspin source; or, after repeated failures, safe mode. The main thread ends up supervising health, Wi-Fi and USB setup.
 
 mod audio_in;
 mod capture_failure_telemetry;
@@ -19,6 +19,8 @@ mod ota_auth;
 mod provisioning;
 pub mod psram;
 mod recognizer;
+mod sendspin;
+mod sendspin_crypto;
 mod serial;
 mod shazam_http;
 pub mod socket_close;
@@ -153,6 +155,13 @@ fn run_inner() -> Result<Infallible> {
     // has held an address for a minute, as before.
     ota::mark_valid_when_healthy(network.clone());
     stream::start(stream_ring, &mut mdns, network.clone())?;
+    // Off unless its Settings switch is on. A failure here leaves it off: it is not worth a boot.
+    if let Err(error) = station
+        .mac()
+        .and_then(|mac| sendspin::init(nvs.clone(), store.clone(), network.clone(), mac))
+    {
+        log::error!("sendspin: unavailable: {error:#}");
+    }
     let sonos = sonos::start(store.clone(), nvs, network)?;
     let _server = web::start(store.clone(), sonos, input)?;
     // Capture only supplies a recognition ring when Shazam is enabled.

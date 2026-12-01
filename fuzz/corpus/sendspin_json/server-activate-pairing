@@ -1,0 +1,1 @@
+{"type":"server/activate","payload":{"activities":["pairing"],"pairing":{"method":"pairing_psk"}}}

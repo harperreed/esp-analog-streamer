@@ -1,5 +1,6 @@
 // ABOUTME: Independent bounded checks shared by the real host fuzz targets.
 // ABOUTME: Checks framing without duplicating production parsing or transitions.
+pub mod sendspin;
 #[cfg(test)]
 mod tests {
     #[test]

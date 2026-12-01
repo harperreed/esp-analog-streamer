@@ -83,6 +83,12 @@ impl SongStore {
         self.quiet_threshold_dbfs = dbfs;
     }
 
+    /// The audio-present decision at `now`: a fresh meter reading at or above the quiet
+    /// threshold. `/api/state` reports it as `audio_present`, and Sendspin as `source.signal`.
+    pub fn audio_present(&self, now: std::time::Instant) -> bool {
+        self.audio_present_at(now)
+    }
+
     fn audio_present_at(&self, now: std::time::Instant) -> bool {
         self.measurement.as_ref().is_some_and(|m| {
             now.checked_duration_since(m.measured_at)
@@ -196,8 +202,11 @@ mod tests {
             false,
             "no measurement yet"
         );
+        assert!(!store.audio_present(t0));
         store.set_measurement(reading(-23.4), t0);
         assert_eq!(view(&store, t0)["audio_present"], true);
+        assert!(store.audio_present(t0));
+        assert!(!store.audio_present(t0 + std::time::Duration::from_secs(6)));
         assert_eq!(view(&store, t0)["quiet_threshold_dbfs"], -60.0);
         assert_eq!(
             view(&store, t0 + std::time::Duration::from_secs(6))["audio_present"],

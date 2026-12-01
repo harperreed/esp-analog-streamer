@@ -23,8 +23,8 @@ STAGE_KEYS = {
 DEPARTURE_STATS = ('elapsed_us', 'payload_elapsed_us', 'frames_sent', 'bytes_sent', 'frame_write_wall_total_us', 'frame_write_wall_max_us', 'frame_read_wait_wall_total_us', 'task_runtime_us', 'runtime_valid', 'block_samples', 'skips', 'frames_skipped', 'last_skip_us', 'media')
 # Per-slot live resync counters (firmware/src/listener_observation.rs): integers on every owner publication, null once idle.
 LISTENER_SKIPS = ('skips', 'frames_skipped', 'last_skip_us')
-# The firmware's serialized response cap, MAX_BODY_BYTES in firmware/src/device_metrics.rs; the firmware's measured maximal body is 4581.
-MAX_BODY_BYTES = 4736
+# The firmware's serialized response cap, MAX_BODY_BYTES in firmware/src/device_metrics.rs; the measured maximal body is 4894.
+MAX_BODY_BYTES = 5120
 UNAVAILABLE_BODY = b'{"error":"metrics_unavailable"}'
 
 

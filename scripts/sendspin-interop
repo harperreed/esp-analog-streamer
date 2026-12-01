@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# ABOUTME: Proves the Sendspin source client interoperates with aiosendspin, the server library inside Music Assistant.
+# ABOUTME: Builds sendspin/examples/sendspin_host and drives the real server against it on 127.0.0.1; with --device, against one board. No mDNS.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+usage: scripts/sendspin-interop [--verbose]
+       scripts/sendspin-interop --device HOST [--port 8928] [--path /sendspin] [--seconds 30] [--verbose]
+
+Without --device: builds the host harness, then runs aiosendspin 11.0.0's server
+against it over a localhost WebSocket. Checks unpaired access, Pairing PSK pairing,
+reconnect on the stored record, unpair, Origin refusal and the device mode itself,
+on a lenient and on a strict server.
+
+With --device: the same server dials ws://HOST:PORT/PATH on a board whose Settings
+switch and "Allow without pairing" are on, and runs one unpaired-access session:
+handshake, approval of the source, signal, start, --seconds of decoded audio with
+its chunk rate and timestamps, stop, close. No mDNS; nothing is stored on the board.
+
+Prints PASS or FAIL per check (device mode: then one line of JSON) and exits
+non-zero if any check fails.
+
+  --verbose   print aiosendspin's DEBUG log on stderr
+EOF
+    exit 0
+    ;;
+esac
+
+for argument in "$@"; do
+  if [[ "$argument" == --device || "$argument" == --device=* ]]; then
+    exec uv run --quiet --project "$repo" --locked --group sendspin-interop \
+      python3 "$repo/scripts/sendspin_interop.py" "$@"
+  fi
+done
+
+cargo build -q --manifest-path "$repo/Cargo.toml" -p esp-shazam-sendspin --example sendspin_host
+exec uv run --quiet --project "$repo" --locked --group sendspin-interop \
+  python3 "$repo/scripts/sendspin_interop.py" --harness "$repo/target/debug/examples/sendspin_host" "$@"

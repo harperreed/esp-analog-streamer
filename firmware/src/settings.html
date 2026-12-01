@@ -64,6 +64,15 @@
     </select>
     <p class="muted" id="input-gain-note">Applies immediately and stays after a restart. Raise it until the loudest passages peak a few dB under full scale on the Playback page; too far and loud passages clip.</p>
   </section>
+  <section aria-labelledby="set-ma">
+    <h2 id="set-ma">Music Assistant</h2>
+    <label><input id="sendspin-enabled" type="checkbox" disabled> Offer LINE IN to Music Assistant</label>
+    <p class="muted">Off by default. The board appears in Music Assistant as a Live Input, and Music Assistant can start a player when audio begins. The stream and Sonos keep working.</p>
+    <label><input id="sendspin-unpaired" type="checkbox" disabled> Allow without pairing</label>
+    <p class="muted">Any Music Assistant server on this network can use the input once it is approved there. Off, only a paired server can; this page cannot pair one yet.</p>
+    <p>Live Input: <b id="sendspin-status" role="status">checking…</b></p>
+    <p class="error" id="sendspin-error" role="status"></p>
+  </section>
   </div>
 </main>
 </body>

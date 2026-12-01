@@ -3,4 +3,7 @@
 flac_frames/* binary
 http_head/* binary
 improv_serial/* binary
+sendspin_json/* binary
+sendspin_session/* binary
+sendspin_ws/* binary
 stream_ops/* binary

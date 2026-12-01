@@ -1,4 +1,4 @@
 [workspace]
-members = ["core", "tools", "mp3"]
+members = ["core", "tools", "mp3", "sendspin"]
 exclude = ["firmware"]
 resolver = "2"

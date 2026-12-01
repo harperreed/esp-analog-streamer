@@ -9,6 +9,12 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 esp-shazam-core = { path = "../core" }
+esp-shazam-sendspin = { path = "../sendspin" }
+# The Sendspin session target's server side, and the host primitives of core's test support file.
+snow = "=0.10.3"
+sha2 = "=0.10.9"
+aes-gcm = "=0.10.3"
+x25519-dalek = { version = "=2.0.1", features = ["static_secrets"] }
 [dev-dependencies]
 claxon = "=0.4.3"
 [[bin]]
@@ -24,6 +30,21 @@ doc = false
 [[bin]]
 name = "improv_serial"
 path = "fuzz_targets/improv_serial.rs"
+test = false
+doc = false
+[[bin]]
+name = "sendspin_json"
+path = "fuzz_targets/sendspin_json.rs"
+test = false
+doc = false
+[[bin]]
+name = "sendspin_session"
+path = "fuzz_targets/sendspin_session.rs"
+test = false
+doc = false
+[[bin]]
+name = "sendspin_ws"
+path = "fuzz_targets/sendspin_ws.rs"
 test = false
 doc = false
 [[bin]]
