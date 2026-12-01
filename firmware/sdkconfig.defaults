@@ -31,11 +31,19 @@ CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
 # allocates ISR-referenced controller/channel/queue state from internal RAM.
 CONFIG_I2S_ISR_IRAM_SAFE=y
 
-# Release TLS record buffers between operations while keeping TLS allocation in internal RAM.
+# mbedTLS allocates with plain calloc (mbedtls/port/esp_mem.c:32), so the PSRAM rule above
+# applies: anything over 8191 bytes, which is the 16.7 KB TLS input buffer, goes to PSRAM, and
+# smaller state tries internal RAM first and falls back to PSRAM (heap/heap_caps.c:117-125).
+# TLS to Shazam no longer needs one contiguous 16.7 KB internal block.
+# Security trade, accepted by Doctor Biz on 2026-11-30: PSRAM sits on an external SPI bus that a
+# probe can read, and ESP-IDF recommends internal-only for that reason. Decrypted records, and
+# keys when internal RAM is short, can now be there. The only TLS peer is Shazam and nothing
+# secret travels to it. Go back to CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC before TLS carries a secret.
+CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
+# Release TLS record buffers between operations.
 # Retain certificate/config data so connection setup and reconnect keep the same trust policy.
-CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
-# Keep dynamic transmit allocations below the measured 3712-byte internal block.
+# Small transmit records fit fragmented internal RAM without falling back to PSRAM.
 # ESP-TLS splits larger HTTPS writes into records; receive capacity stays unchanged.
 CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=2048
 # CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA is not set
