@@ -187,6 +187,23 @@ impl Runtime {
         });
         (route, lease)
     }
+    /// The active FLAC epoch for a consumer that is not an HTTP listener (the Sendspin source).
+    /// The lease counts as a listener, so an idle format change waits for it as it does for a
+    /// stream client. `None` while the encoder is unhealthy or encoding MP3.
+    #[cfg_attr(not(target_os = "espidf"), allow(dead_code))]
+    pub fn lease_flac(&self) -> Option<Lease> {
+        if !self.health.healthy() {
+            return None;
+        }
+        let active = self.active.lock().unwrap();
+        (active.format == OutputFormat::Flac).then(|| {
+            self.listeners.fetch_add(1, Ordering::Relaxed);
+            Lease {
+                epoch: active.clone(),
+                listeners: self.listeners.clone(),
+            }
+        })
+    }
     /// Test convenience: parses a well-formed request line and admits it.
     #[cfg(test)]
     pub fn admit_line(&self, line: &str) -> (Route, Option<Lease>) {
@@ -462,6 +479,20 @@ mod tests {
         assert!(!join.join().unwrap().unwrap());
         assert!(!listener.unwrap().epoch.retired());
         assert_eq!(runtime.active_format(), OutputFormat::Flac);
+    }
+
+    #[test]
+    fn a_flac_lease_counts_as_a_listener_and_is_refused_for_mp3() {
+        let (runtime, _worker) = Runtime::new(OutputFormat::Flac, false).unwrap();
+        assert_eq!(runtime.listeners.load(Ordering::Relaxed), 0);
+        let lease = runtime.lease_flac().expect("the active epoch is FLAC");
+        assert_eq!(lease.epoch.format, OutputFormat::Flac);
+        assert_eq!(runtime.listeners.load(Ordering::Relaxed), 1);
+        drop(lease);
+        assert_eq!(runtime.listeners.load(Ordering::Relaxed), 0);
+        let (runtime, _worker) = Runtime::new(OutputFormat::Mp3, false).unwrap();
+        assert!(runtime.lease_flac().is_none());
+        assert_eq!(runtime.listeners.load(Ordering::Relaxed), 0);
     }
 
     #[test]
