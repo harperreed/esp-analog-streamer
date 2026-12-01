@@ -2,7 +2,7 @@
 // ABOUTME: No ESP-IDF dependencies, so `cargo test` on the Mac covers all of it.
 
 /// A buffer reserved with at least this many bytes lands in PSRAM on the board, where malloc
-/// keeps anything up to `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` (8191) bytes in internal RAM.
+/// keeps anything up to `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` (4095) bytes in internal RAM.
 /// The firmware asserts the pair at compile time (`firmware/src/tls_memory.rs`).
 pub const PSRAM_SIZED_BYTES: usize = 8192;
 

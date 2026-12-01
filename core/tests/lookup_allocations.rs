@@ -1,5 +1,5 @@
 // ABOUTME: Bounds the small allocations one Shazam lookup makes, because the board serves those from internal RAM.
-// ABOUTME: Counts allocations of at most 8191 bytes on the measuring thread; larger ones go to PSRAM on the board.
+// ABOUTME: Counts allocations of at most 4095 bytes on the measuring thread; larger ones go to PSRAM on the board.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -11,7 +11,7 @@ use esp_shazam_core::shazam::{build_request, parse_response, RequestContext};
 use esp_shazam_core::PSRAM_SIZED_BYTES;
 
 /// The board's `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`: malloc serves up to this size from internal RAM.
-const INTERNAL_CLASS_MAX_BYTES: usize = 8191;
+const INTERNAL_CLASS_MAX_BYTES: usize = 4095;
 
 struct Counting;
 
@@ -167,10 +167,12 @@ fn a_fingerprint_keeps_its_peaks_and_uri_out_of_small_allocations() {
     println!("fingerprint: {peaks} peaks, URI {uri_bytes} bytes, {profile:?}");
     assert!(peaks > 500, "the window must be busy: {peaks} peaks");
     assert!(uri_capacity >= PSRAM_SIZED_BYTES);
-    // The 4,096-byte sample ring and the band map remain. Peak lists and encodings that grew
-    // from empty made it 78 allocations and 24.1 KB.
+    // Only the band map remains. Peak lists and encodings that grew from empty made it 78
+    // allocations and 24.1 KB. This host count misses chfft's index and work tables: they are
+    // 4,096 bytes each on the 32-bit board and larger here. The board measured them
+    // (sdkconfig.defaults, CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL).
     assert!(
-        profile.allocations <= 8 && profile.peak_bytes <= 6_144,
+        profile.allocations <= 6 && profile.peak_bytes <= 1_024,
         "{profile:?}"
     );
 }
