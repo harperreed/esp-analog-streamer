@@ -14,7 +14,7 @@ use esp_shazam_core::time::rfc3339_utc;
 
 use crate::audio_in::{SharedRing, WINDOW_SAMPLES};
 use crate::threads::ThreadSpec;
-use crate::{net, shazam_http};
+use crate::{net, shazam_http, task_stacks};
 
 #[path = "recognition_admission.rs"]
 mod recognition_admission;
@@ -36,6 +36,7 @@ pub fn spawn(ring: SharedRing, store: SharedStore, config: PolicyConfig) -> Resu
 }
 
 fn run(ring: SharedRing, store: SharedStore, config: PolicyConfig) {
+    task_stacks::record_recognizer();
     let boot = Instant::now();
     let now_ms = || boot.elapsed().as_millis() as u64;
     let mut policy = Policy::new(config);
@@ -65,6 +66,8 @@ fn run(ring: SharedRing, store: SharedStore, config: PolicyConfig) {
                 let snapshot_ms = snapshot(&ring, &mut window);
                 if recognition_admission::admit(&mut policy, config, window.len()) {
                     let outcome = ask_shazam(&window, snapshot_ms);
+                    // Once per ask, not per tick: the scan walks the unused stack.
+                    task_stacks::record_recognizer();
                     let current_key = store
                         .lock()
                         .expect("store lock")

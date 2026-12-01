@@ -30,6 +30,7 @@ mod stream_codec;
 mod stream_pipeline;
 mod stream_runtime;
 mod stream_workers;
+mod task_stacks;
 pub mod threads;
 mod web;
 pub mod wifi_config;
@@ -66,6 +67,7 @@ pub fn run() -> ! {
 fn run_inner() -> Result<Infallible> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    task_stacks::watch_main();
     let mode = health::begin();
     // Out of RTC memory before anything can fail: a failed boot must not keep a password there.
     let carried = provisioning::take_carried();

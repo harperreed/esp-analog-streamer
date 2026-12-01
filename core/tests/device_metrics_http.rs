@@ -72,7 +72,7 @@ fn get(cache: Arc<Cache>, served: u64) -> (u16, serde_json::Value) {
                 connected: false,
                 disconnects: u32::MAX,
             }),
-            None,
+            StackFree::default(),
             || [listener_observation::Observation::default(); 2],
         );
         let (status, body) = match prepared {

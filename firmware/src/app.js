@@ -248,6 +248,8 @@ function renderSystem(metrics, ota, input) {
   set('system-internal', 'textContent', c.internal_free != null ? `${kb(c.internal_free)} free, largest block ${kb(c.internal_largest)}, window low ${kb(c.internal_min_sum)}` : '?');
   set('system-psram', 'textContent', c.psram_free != null ? `${kb(c.psram_free)} free, largest block ${kb(c.psram_largest)}` : '?');
   const stacks = [];
+  if (m.main_stack_free_bytes != null) stacks.push(`main ${m.main_stack_free_bytes} B`);
+  if (m.recognizer_stack_free_bytes != null) stacks.push(`recognizer ${m.recognizer_stack_free_bytes} B`);
   if (m.http_stack_free_bytes != null) stacks.push(`http ${m.http_stack_free_bytes} B`);
   if (m.listener_loss?.metrics_stack_free_bytes != null) stacks.push(`metrics ${m.listener_loss.metrics_stack_free_bytes} B`);
   if (m.last_listener_departure?.listener_stack_free_bytes != null) stacks.push(`listener ${m.last_listener_departure.listener_stack_free_bytes} B`);
