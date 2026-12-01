@@ -395,7 +395,7 @@ impl Format {
                  Cache-Control: no-cache, no-store\r\n\
                  Connection: close\r\n\
                  Accept-Ranges: none\r\n\
-                 icy-name: esp-shazam\r\n\
+                 icy-name: Linecast\r\n\
                  icy-description: live line-in\r\n\
                  \r\n"
             }
@@ -405,7 +405,7 @@ impl Format {
                  Cache-Control: no-cache, no-store\r\n\
                  Connection: close\r\n\
                  Accept-Ranges: none\r\n\
-                 icy-name: esp-shazam\r\n\
+                 icy-name: Linecast\r\n\
                  icy-description: live line-in\r\n\
                  \r\n"
             }
@@ -415,7 +415,7 @@ impl Format {
                  Cache-Control: no-cache, no-store\r\n\
                  Connection: close\r\n\
                  Accept-Ranges: none\r\n\
-                 icy-name: esp-shazam\r\n\
+                 icy-name: Linecast\r\n\
                  icy-description: live line-in\r\n\
                  \r\n"
             }
@@ -1329,7 +1329,7 @@ mod tests {
                 "Cache-Control: no-cache, no-store",
                 "Connection: close",
                 "Accept-Ranges: none",
-                "icy-name: esp-shazam",
+                "icy-name: Linecast",
                 "icy-description: live line-in",
             ] {
                 assert!(

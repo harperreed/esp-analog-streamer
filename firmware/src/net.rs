@@ -494,7 +494,7 @@ pub fn start_sntp() -> Result<EspSntp<'static>> {
 pub fn start_mdns(hostname: &str) -> Result<EspMdns> {
     let mut mdns = EspMdns::take()?;
     mdns.set_hostname(hostname)?;
-    mdns.set_instance_name("esp-shazam")?;
-    mdns.add_service(Some("esp-shazam"), "_http", "_tcp", 80, &[("path", "/")])?;
+    mdns.set_instance_name("Linecast")?;
+    mdns.add_service(Some("Linecast"), "_http", "_tcp", 80, &[("path", "/")])?;
     Ok(mdns)
 }

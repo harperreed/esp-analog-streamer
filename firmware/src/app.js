@@ -2,6 +2,34 @@
 // ABOUTME: Polling confirms saved settings and keeps playback state separate from requested actions.
 const $ = (id) => document.getElementById(id);
 const set = (id, property, value) => { const node = $(id); if (node) node[property] = value; };
+// The sign and the signal path: a class and a few words each, from what the page already polls.
+const stage = (id, state, word, note) => {
+  set(`st-${id}`, 'className', state);
+  set(`st-${id}-word`, 'textContent', word);
+  set(`st-${id}-note`, 'textContent', note);
+};
+const levels = [];
+// The plot runs from -90 dBFS at the bottom to 0 at the top; forty samples at 3 s span two minutes.
+function trace(level, threshold) {
+  levels.push(level);
+  if (levels.length > 40) levels.shift();
+  const y = (db) => (30 - Math.max(0, Math.min(1, (db + 90) / 90)) * 30).toFixed(1);
+  const points = levels.map((db, i) => `${(100 - (levels.length - 1 - i) * 2.5).toFixed(1)},${y(db)}`).join(' ');
+  $('trace')?.setAttribute?.('points', points);
+  for (const edge of ['y1', 'y2']) $('trace-floor')?.setAttribute?.(edge, y(threshold));
+}
+// Levels read with a true minus sign.
+const db = (level) => level.toFixed(1).replace('-', '\u2212');
+let streamFormat = '';
+let streamHealth = null;
+let lineLive = false;
+// The stream stage needs two facts: the format from /api/sonos and the encoder's state from /api/health.
+function renderStream() {
+  const bad = streamHealth && (streamHealth.mode !== 'normal' || streamHealth.capture !== 'ok' || streamHealth.encoder !== 'healthy');
+  // The stream carries audio whenever the input does and the encoder is healthy, with or without a listener.
+  stage('stream', bad ? 'fault' : !streamHealth ? '' : lineLive ? 'live' : 'ready', streamFormat || '–',
+    bad ? (streamHealth.mode !== 'normal' ? `${streamHealth.mode} mode: see System` : 'not healthy: see System') : 'port 8000, any player');
+}
 let sonosSnapshot = null;
 let sonosBusy = false;
 let sonosEdited = false;
@@ -71,6 +99,12 @@ function renderSonos(s, observed = true) {
   set('sonos-status', 'textContent', s.state.replaceAll('_', ' '));
   set('sonos-error', 'textContent', s.last_error || '');
   const active = s.groups.find(g => g.player_id === s.active_player_id);
+  streamFormat = activeFormat;
+  renderStream();
+  const chosen = s.groups.find(g => g.player_id === s.config.player_id);
+  if (!s.config.enabled) stage('sonos', '', 'Off', 'turn it on in Settings');
+  else stage('sonos', s.last_error ? 'fault' : s.state === 'playing' ? 'live' : 'ready', s.state.replaceAll('_', ' '),
+    active?.name || chosen?.name || 'no speaker chosen');
   set('sonos-active', 'textContent', s.active_player_id ? `Active destination: ${active?.name || 'previously selected destination'}` : '');
   set('sonos-destination', 'disabled', sonosBusy || Boolean(sonosPending));
   set('sonos-discover', 'disabled', sonosBusy);
@@ -120,7 +154,10 @@ async function refreshSonos() {
     const snapshot = await response.json();
     if (!sonosBusy && version === sonosVersion) renderSonos(snapshot);
   } catch (error) {
-    if (version === sonosVersion) set('sonos-error', 'textContent', 'Sonos status unavailable; retrying…');
+    if (version === sonosVersion) {
+      set('sonos-error', 'textContent', 'Sonos status unavailable; retrying…');
+      stage('sonos', 'fault', 'No answer', 'retrying');
+    }
   }
 }
 
@@ -184,6 +221,18 @@ const seconds = (us) => {
   const s = Math.floor(us / 1e6);
   return s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
 };
+// The person chooses over USB whether the board accepts updates; the page reports the choice and never a token.
+const UPDATE_SETTINGS = {
+  on: ['on', 'scripts/ota-push needs this board\'s update token. Change it over USB: scripts/improv-serial updates off, or updates on for a new token'],
+  off: ['off', 'the board refuses updates over the network. Change it over USB: scripts/improv-serial updates on'],
+  undecided: ['not chosen yet', 'the board refuses updates over the network. Choose over USB: scripts/improv-serial updates on, or updates off'],
+};
+const updatesText = (ota) => {
+  if (!ota || !Object.prototype.hasOwnProperty.call(UPDATE_SETTINGS, ota.setting)) return '?';
+  const [state, how] = UPDATE_SETTINGS[ota.setting];
+  // `enabled` is false with updates on only when there is no other slot to write.
+  return `${ota.setting === 'on' && !ota.enabled ? 'on, but this board has no second slot to write an update to' : state}: ${how}`;
+};
 function renderSystem(metrics, ota, input) {
   const m = metrics || {};
   const c = m.capture || {};
@@ -193,7 +242,7 @@ function renderSystem(metrics, ota, input) {
   set('system-boot', 'textContent', m.boot_token ? `${m.boot_token.slice(0, 8)}…` : '?');
   set('system-uptime', 'textContent', m.served_device_us != null ? seconds(m.served_device_us) : '?');
   set('system-slot', 'textContent', ota ? `${ota.running} (${ota.running_state.replaceAll('_', ' ')}${ota.validated ? ', validated' : ''}); next update goes to ${ota.update_slot}, ${kb(ota.update_slot_bytes)}` : '?');
-  set('system-ota', 'textContent', ota ? (ota.enabled ? 'enabled (POST /api/ota with the token)' : 'disabled in this firmware build') : '?');
+  set('system-ota', 'textContent', updatesText(ota));
   set('system-gain', 'textContent', input ? `${input.gain_db} dB (0 to ${input.max_db} in ${input.step_db} dB steps)` : '?');
   set('system-format', 'textContent', settings.active_format ? `${settings.active_format.toUpperCase()}${settings.recognition_enabled ? ', recognition on' : ', recognition off'}` : '?');
   set('system-internal', 'textContent', c.internal_free != null ? `${kb(c.internal_free)} free, largest block ${kb(c.internal_largest)}, window low ${kb(c.internal_min_sum)}` : '?');
@@ -228,6 +277,8 @@ const words = (word) => (word == null ? 'none' : String(word).replaceAll('_', ' 
 let resumeSent = false;
 function renderHealth(h) {
   const safe = h?.mode === 'safe';
+  set('system-sign', 'className', h && !safe ? 'sign small' : 'sign small fault');
+  set('system-sign-word', 'textContent', !h ? 'No answer' : safe ? 'Safe mode' : h.mode === 'setup' ? 'Waiting for setup' : 'In service');
   set('system-safe', 'hidden', !safe);
   set('system-safe-reason', 'textContent', safe
     ? `Normal operation stopped after ${h.consecutive_failures} failed boots in a row. Last failure: ${words(h.last_failure)}; last reset: ${words(h.last_reset)}. Capture, the stream and Sonos are off; updates still work. The board tries normal operation again after 30 minutes, or now with Resume.`
@@ -288,13 +339,19 @@ const https = (u) => typeof u === 'string' && /^https:\/\//.test(u);
 async function refresh() {
   try {
     const s = await (await fetch('/api/state', { cache: 'no-store', signal: AbortSignal.timeout(2500) })).json();
-    const paused = s.rate_limited_until ? ` · paused until ${s.rate_limited_until}` : '';
-    // A board built without Shazam runs no listen policy: its state and "Nothing playing." would mislead.
+    const paused = s.rate_limited_until ? `, paused until ${s.rate_limited_until}` : '';
+    // A board built without Shazam runs no listen policy: its state and the idle line would mislead.
     const off = s.shazam_enabled === false;
-    // The meter speaks for itself: audio against the quiet threshold, whether or not recognition runs.
-    const audio = s.audio_present ? 'audio playing' : 'quiet';
-    const label = off ? `${audio} · recognition off` : `${audio} · ${s.state.replace('_', ' ')}`;
-    $('status').textContent = `${label} · ${s.level_dbfs.toFixed(1)} dBFS${paused}`;
+    // The sign says whether audio is arriving and how loud; this line only adds what recognition is doing.
+    $('status').textContent = off ? 'Song recognition is off.' : `Song recognition: ${s.state.replaceAll('_', ' ')}${paused}`;
+    lineLive = Boolean(s.audio_present);
+    set('sign', 'className', lineLive ? 'sign live' : 'sign');
+    set('sign-word', 'textContent', lineLive ? 'On air' : 'Standing by');
+    set('sign-level', 'textContent', db(s.level_dbfs));
+    trace(s.level_dbfs, s.quiet_threshold_dbfs);
+    set('trace-note', 'textContent', `dashed: quiet below ${db(s.quiet_threshold_dbfs ?? -60).replace('.0', '')} dBFS`);
+    stage('in', lineLive ? 'live' : 'ready', lineLive ? 'Audio' : 'Quiet', 'the 3.5 mm jack');
+    renderStream();
     const n = s.now;
     $('now').hidden = !n;
     $('idle').hidden = Boolean(n) || off;
@@ -315,11 +372,27 @@ async function refresh() {
     }));
   } catch (e) {
     $('status').textContent = 'board unreachable, retrying…';
+    set('sign', 'className', 'sign fault');
+    set('sign-word', 'textContent', 'No answer');
+    lineLive = false;
+    stage('in', 'fault', '–', 'board unreachable');
   }
+}
+// Health is small and changes slowly: the Playback page asks for it every nine seconds.
+async function refreshStreamHealth() {
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    streamHealth = response.ok ? await response.json() : null;
+  } catch (error) {
+    streamHealth = null;
+  }
+  renderStream();
 }
 if ($('status')) {
   refresh();
   setInterval(refresh, 3000);
+  refreshStreamHealth();
+  setInterval(refreshStreamHealth, 9000);
 }
 refreshSonos();
 setInterval(refreshSonos, 3000);

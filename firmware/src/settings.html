@@ -5,26 +5,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings · esp-shazam</title>
+<title>Settings · Linecast</title>
 <link rel="icon" href="data:,">
+<!-- The display face is optional: loaded without blocking, so the page draws at once on a network with no internet. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&amp;display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
+<header class="bar"><div>
+  <span class="name">Linecast</span>
+  <a href="/">Playback</a>
+  <a href="/settings" aria-current="page">Settings</a>
+  <a href="/system">System</a>
+</div></header>
 <main>
-  <nav><a href="/">Playback</a> · <a href="/system">System</a></nav>
-  <h1>Settings</h1>
-  <section class="sonos" aria-label="Audio settings">
+  <h1 class="vh">Settings</h1>
+  <div class="cols">
+  <section aria-labelledby="set-sonos">
+    <h2 id="set-sonos">Sonos</h2>
     <label><input id="sonos-enabled" type="checkbox" disabled> Sonos control</label>
     <p class="muted" id="sonos-enabled-note">Off by default. The stream works for any player without it; turn it on to pick a Sonos destination from the Playback page. Turning it off also turns automatic playback off.</p>
+    <label><input id="sonos-autoplay" type="checkbox" disabled> Start automatically when audio begins</label>
+    <p class="muted">Automatic playback waits for quiet, then new audio. Selecting a destination does not start playback.</p>
+    <p>Sonos is <b id="sonos-status" role="status">connecting…</b></p>
+    <p class="error" id="sonos-error" role="status"></p>
+    <p class="muted" id="sonos-action-status" role="status"></p>
+  </section>
+  <section aria-labelledby="set-stream">
+    <h2 id="set-stream">Stream</h2>
     <label for="sonos-format">Format</label>
     <select id="sonos-format" disabled>
       <option id="sonos-format-mp3" value="mp3">MP3</option>
       <option value="flac">FLAC</option>
     </select>
     <p class="muted" id="sonos-format-note">Applies on next Play.</p>
-    <label><input id="sonos-autoplay" type="checkbox" disabled> Start automatically when audio begins</label>
-    <p class="muted">Automatic playback waits for quiet, then new audio. Selecting a destination does not start playback.</p>
     <label for="sonos-buffer">Startup buffer</label>
     <select id="sonos-buffer" disabled>
       <option value="low">Low — 1 s</option>
@@ -32,6 +47,9 @@
       <option value="high">High — 8 s</option>
     </select>
     <p class="muted" id="sonos-buffer-note">Applies on next Play.</p>
+  </section>
+  <section aria-labelledby="set-input">
+    <h2 id="set-input">Input</h2>
     <label for="input-gain">Input gain</label>
     <select id="input-gain" disabled>
       <option value="0">0 dB — line level (turntable LINE out)</option>
@@ -45,10 +63,8 @@
       <option value="24">+24 dB — quiet sources (phone, iPod)</option>
     </select>
     <p class="muted" id="input-gain-note">Applies immediately and stays after a restart. Raise it until the loudest passages peak a few dB under full scale on the Playback page; too far and loud passages clip.</p>
-    <p>Status: <span id="sonos-status" role="status">connecting…</span></p>
-    <p class="error" id="sonos-error" role="status"></p>
-    <p class="muted" id="sonos-action-status" role="status"></p>
   </section>
+  </div>
 </main>
 </body>
 </html>

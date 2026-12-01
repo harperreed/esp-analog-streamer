@@ -1,5 +1,5 @@
 {
-  "about": "Improv Serial v1 frames, without the line ending. core/tests/improv_fixtures.rs and scripts/test_improv_serial.py both check their codecs against these bytes.",
+  "about": "Improv Serial v1 frames, without the line ending. core/tests/improv_fixtures.rs and scripts/test_improv_serial.py both check their codecs against these bytes. The update_setting (0xE0) and set_updates (0xE1) commands are this firmware's own, not the standard's; the token in these fixtures is made up.",
   "commands": [
     {
       "name": "wifi_settings",
@@ -36,6 +36,23 @@
       "name": "request_scan",
       "command": "scan",
       "hex": "494d50524f560103020400e7"
+    },
+    {
+      "name": "request_update_setting",
+      "command": "update_setting",
+      "hex": "494d50524f56010302e000c3"
+    },
+    {
+      "name": "set_updates_off",
+      "command": "set_updates",
+      "on": false,
+      "hex": "494d50524f56010303e10100c6"
+    },
+    {
+      "name": "set_updates_on",
+      "command": "set_updates",
+      "on": true,
+      "hex": "494d50524f56010303e10101c7"
     }
   ],
   "responses": [
@@ -152,6 +169,52 @@
       "command": "scan",
       "strings": [],
       "hex": "494d50524f560104020400e8"
+    },
+    {
+      "name": "update_setting_undecided",
+      "type": "rpc_result",
+      "command": "update_setting",
+      "strings": [
+        "undecided"
+      ],
+      "hex": "494d50524f5601040ce00a09756e6465636964656486"
+    },
+    {
+      "name": "update_setting_off",
+      "type": "rpc_result",
+      "command": "update_setting",
+      "strings": [
+        "off"
+      ],
+      "hex": "494d50524f56010406e004036f66660a"
+    },
+    {
+      "name": "update_setting_on",
+      "type": "rpc_result",
+      "command": "update_setting",
+      "strings": [
+        "on"
+      ],
+      "hex": "494d50524f56010405e003026f6ea9"
+    },
+    {
+      "name": "set_updates_result_off",
+      "type": "rpc_result",
+      "command": "set_updates",
+      "strings": [
+        "off"
+      ],
+      "hex": "494d50524f56010406e104036f66660b"
+    },
+    {
+      "name": "set_updates_result_on_with_made_up_token",
+      "type": "rpc_result",
+      "command": "set_updates",
+      "strings": [
+        "on",
+        "00112233445566778899aabbccddeeff"
+      ],
+      "hex": "494d50524f56010426e124026f6e203030313132323333343435353636373738383939616162626363646465656666d0"
     }
   ]
 }

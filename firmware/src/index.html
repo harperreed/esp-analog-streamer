@@ -1,54 +1,83 @@
 <!doctype html>
-<!-- ABOUTME: The now-playing page the board serves at /: current song with cover art, state, loudness, history. -->
-<!-- ABOUTME: Uses board-local shared scripts and styles; polls /api/state every 3 s and writes song fields as text. -->
+<!-- ABOUTME: The Playback page the board serves at /: the sign that says whether sound is getting through, the signal path, Sonos and browser playback, then the song and history. -->
+<!-- ABOUTME: Uses the board-local script and styles; polls /api/state and /api/sonos every 3 s and writes song fields as text. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>esp-shazam</title>
+<title>Linecast</title>
 <link rel="icon" href="data:,">
+<!-- The display face is optional: loaded without blocking, so the page draws at once on a network with no internet. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&amp;display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
 </head>
 <body>
+<header class="bar"><div>
+  <span class="name">Linecast</span>
+  <a href="/" aria-current="page">Playback</a>
+  <a href="/settings">Settings</a>
+  <a href="/system">System</a>
+</div></header>
 <main>
-  <nav><a href="/settings">Settings</a> · <a href="/system">System</a></nav>
-  <p class="muted" id="status">connecting…</p>
-  <section class="now" id="now" hidden>
-    <img id="cover" alt="">
-    <div>
-      <div class="title" id="title"></div>
-      <div id="artist"></div>
-      <div class="muted" id="album"></div>
-      <a id="link" target="_blank" rel="noopener">Open in Shazam</a>
+  <h1 class="vh">Playback</h1>
+  <section class="sign" id="sign" aria-label="Signal">
+    <div class="sign-word" id="sign-word">Connecting</div>
+    <div class="sign-level"><span id="sign-level">–</span> <small>dBFS</small></div>
+    <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Input level over the last two minutes">
+      <line id="trace-floor" x1="0" x2="100" y1="20" y2="20"/>
+      <polyline id="trace" points=""/>
+    </svg>
+    <div class="axis"><span>2 min ago</span><span id="trace-note"></span><span>now</span></div>
+    <p id="status" role="status">connecting…</p>
+  </section>
+  <ol class="path" aria-label="Signal path">
+    <li id="st-in"><b>Line in</b><span id="st-in-word">–</span><small id="st-in-note"></small></li>
+    <li id="st-stream"><b>Stream</b><span id="st-stream-word">–</span><small id="st-stream-note"></small></li>
+    <li id="st-sonos"><b>Sonos</b><span id="st-sonos-word">–</span><small id="st-sonos-note"></small></li>
+  </ol>
+  <div class="cols">
+    <section id="sonos-section" aria-labelledby="sonos-heading" hidden>
+      <h2 id="sonos-heading">Play on Sonos</h2>
+      <label for="sonos-destination">Speaker</label>
+      <select id="sonos-destination" disabled><option value="">Choose a destination</option></select>
+      <div class="controls quiet">
+        <button id="sonos-select" type="button" disabled>Use this speaker</button>
+        <button id="sonos-discover" type="button" disabled>Find speakers</button>
+      </div>
+      <div class="controls">
+        <button class="go" id="sonos-play" type="button" disabled>Play</button>
+        <button id="sonos-stop" type="button" disabled>Stop</button>
+      </div>
+      <p>Sonos is <b id="sonos-status" role="status">connecting…</b></p>
+      <p class="muted" id="sonos-active"></p>
+      <p class="error" id="sonos-error" role="status"></p>
+      <p class="muted" id="sonos-action-status" role="status"></p>
+    </section>
+    <section aria-labelledby="listen-heading">
+      <h2 id="listen-heading">Listen here</h2>
+      <audio id="player" controls preload="none"></audio>
+      <p>Stream address: <a id="stream-link" rel="noopener"></a></p>
+      <p class="muted">Any player that takes an address works: VLC, mpv, a browser, a radio app. Add <code>?exact=1</code> for a recorder that must get every byte.</p>
+    </section>
+  </div>
+  <section aria-labelledby="song-heading">
+    <h2 id="song-heading">Song</h2>
+    <div class="now" id="now" hidden>
+      <img id="cover" alt="">
+      <div>
+        <div class="title" id="title"></div>
+        <div id="artist"></div>
+        <div class="muted" id="album"></div>
+        <a id="link" target="_blank" rel="noopener">Open in Shazam</a>
+      </div>
     </div>
+    <p class="muted" id="idle">No song recognised yet.</p>
   </section>
-  <p class="muted" id="idle">Nothing playing.</p>
-  <section class="listen" aria-labelledby="listen-heading">
-    <h2 id="listen-heading">Listen</h2>
-    <audio id="player" controls preload="none"></audio>
-    <p>Stream: <a id="stream-link" rel="noopener"></a></p>
-    <p class="muted">Any player that takes a URL works: VLC, mpv, a browser, a radio app. Add <code>?exact=1</code> for a recorder that must get every byte.</p>
-  </section>
-  <section class="sonos" id="sonos-section" aria-labelledby="sonos-heading" hidden>
-    <h2 id="sonos-heading">Sonos</h2>
-    <label for="sonos-destination">Destination</label>
-    <select id="sonos-destination" disabled><option value="">Choose a destination</option></select>
-    <div class="controls">
-      <button id="sonos-discover" type="button" disabled>Discover</button>
-      <button id="sonos-select" type="button" disabled>Select</button>
-      <button id="sonos-play" type="button" disabled>Play</button>
-      <button id="sonos-stop" type="button" disabled>Stop</button>
-    </div>
-    <p>Status: <span id="sonos-status" role="status">connecting…</span></p>
-    <p class="muted" id="sonos-active"></p>
-    <p class="error" id="sonos-error" role="status"></p>
-    <p class="muted" id="sonos-action-status" role="status"></p>
-  </section>
-  <section id="history-section">
-    <h2 class="muted">History</h2>
+  <section id="history-section" aria-labelledby="history-heading">
+    <h2 id="history-heading">Earlier</h2>
     <ol id="history"></ol>
   </section>
 </main>
-<script src="/app.js" defer></script>
 </body>
 </html>

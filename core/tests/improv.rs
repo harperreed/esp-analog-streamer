@@ -73,6 +73,9 @@ fn legal_packets() -> Vec<(Vec<u8>, Command)> {
         (rpc(0x05, &[]), Command::Unknown(0x05)),
         (rpc(0x06, b"kitchen"), Command::Unknown(0x06)),
         (rpc(0x07, &[]), Command::Unknown(0x07)),
+        (rpc(0xE0, &[]), Command::RequestUpdateSetting),
+        (rpc(0xE1, &[0x00]), Command::SetUpdates { on: false }),
+        (rpc(0xE1, &[0x01]), Command::SetUpdates { on: true }),
     ]
 }
 
@@ -198,6 +201,64 @@ fn malformed_rpc_payloads_are_invalid_and_the_next_frame_decodes() {
             "payload {payload:02x?}"
         );
     }
+}
+
+#[test]
+fn the_update_commands_match_their_hand_computed_frames() {
+    // I M P R O V sum to 0x1DD; plus 01 03 02 E0 00 gives 0x2C3.
+    let read = [
+        0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x03, 0x02, 0xE0, 0x00, 0xC3,
+    ];
+    assert_eq!(decode_all(&read), [Ok(Command::RequestUpdateSetting)]);
+    // 0x1DD plus 01 03 03 E1 01 01 gives 0x2C7.
+    let turn_on = [
+        0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x03, 0x03, 0xE1, 0x01, 0x01, 0xC7,
+    ];
+    assert_eq!(decode_all(&turn_on), [Ok(Command::SetUpdates { on: true })]);
+}
+
+#[test]
+fn update_commands_with_the_wrong_data_are_invalid() {
+    let malformed: [Vec<u8>; 6] = [
+        // The read takes no data.
+        rpc(0xE0, &[0x00]),
+        // The set takes exactly one byte, 0 or 1.
+        rpc(0xE1, &[]),
+        rpc(0xE1, &[0x02]),
+        rpc(0xE1, &[0xFF]),
+        rpc(0xE1, &[0x01, 0x00]),
+        rpc(0xE1, b"on"),
+    ];
+    for bytes in malformed {
+        assert_eq!(decode_all(&bytes), [Err(DecodeError::InvalidRpc)]);
+    }
+}
+
+#[test]
+fn update_results_encode_like_any_string_list_and_debug_hides_the_token() {
+    let read = Response::RpcResult {
+        command: Rpc::UpdateSetting,
+        strings: vec!["undecided".into()],
+    };
+    let mut payload = vec![0xE0, 10, 9];
+    payload.extend_from_slice(b"undecided");
+    assert_eq!(encode(&read).unwrap(), frame(TYPE_RPC_RESULT, &payload));
+    assert!(format!("{read:?}").contains("undecided"));
+
+    let token = "00112233445566778899aabbccddeeff";
+    let set = Response::RpcResult {
+        command: Rpc::SetUpdates,
+        strings: vec!["on".into(), token.into()],
+    };
+    let mut payload = vec![0xE1, 36, 2];
+    payload.extend_from_slice(b"on");
+    payload.push(32);
+    payload.extend_from_slice(token.as_bytes());
+    assert_eq!(encode(&set).unwrap(), frame(TYPE_RPC_RESULT, &payload));
+    // This reply carries the token, so its Debug prints no string of it.
+    let printed = format!("{set:?}");
+    assert!(!printed.contains(token), "{printed}");
+    assert!(printed.contains("<redacted>"));
 }
 
 #[test]

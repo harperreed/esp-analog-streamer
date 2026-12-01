@@ -1,0 +1,515 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T03:41:43Z",
+  "title": "Design System: Linecast",
+  "extensions": {
+    "colorMeta": {
+      "green": {
+        "role": "primary",
+        "displayName": "Plate Green",
+        "canonical": "oklch(37.6% 0.058 166)",
+        "tonalRamp": [
+          "#000f08",
+          "#102d22",
+          "#2a4d3f",
+          "#46705f",
+          "#6a9482",
+          "#94b8a7",
+          "#bad9cb",
+          "#dbf6e9"
+        ]
+      },
+      "red": {
+        "role": "secondary",
+        "displayName": "Plate Red",
+        "canonical": "oklch(53.1% 0.193 29)",
+        "tonalRamp": [
+          "#210000",
+          "#4f0100",
+          "#860101",
+          "#b8251b",
+          "#df5546",
+          "#ff8575",
+          "#ffbfb5",
+          "#ffe9e5"
+        ]
+      },
+      "amber": {
+        "role": "tertiary",
+        "displayName": "Plate Amber",
+        "canonical": "oklch(75.4% 0.153 77)",
+        "tonalRamp": [
+          "#140800",
+          "#362200",
+          "#5d3e00",
+          "#885c03",
+          "#b57c03",
+          "#d9a34f",
+          "#f7c884",
+          "#ffebd0"
+        ]
+      },
+      "off": {
+        "role": "neutral",
+        "displayName": "Lamp Off",
+        "canonical": "oklch(60.7% 0.015 160)",
+        "tonalRamp": [
+          "#080c0a",
+          "#222825",
+          "#404743",
+          "#5f6963",
+          "#838c86",
+          "#a8b0ab",
+          "#ccd3cf",
+          "#eaf0ec"
+        ]
+      },
+      "on-plate": {
+        "role": "neutral",
+        "displayName": "Plate White",
+        "canonical": "oklch(98.7% 0.007 107)",
+        "tonalRamp": [
+          "#0b0b09",
+          "#272724",
+          "#454542",
+          "#666662",
+          "#898985",
+          "#aeaeaa",
+          "#d1d1ce",
+          "#efefec"
+        ]
+      },
+      "wall": {
+        "role": "neutral",
+        "displayName": "Wall",
+        "canonical": "oklch(94.3% 0.009 113)",
+        "tonalRamp": [
+          "#0b0b09",
+          "#262723",
+          "#454541",
+          "#666761",
+          "#898a84",
+          "#aeaea9",
+          "#d1d1cd",
+          "#eeefeb"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "oklch(97.8% 0.007 107)",
+        "tonalRamp": [
+          "#0b0b09",
+          "#272724",
+          "#454542",
+          "#666662",
+          "#898985",
+          "#aeaeaa",
+          "#d1d1ce",
+          "#efefec"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(23.2% 0.017 163)",
+        "tonalRamp": [
+          "#080c0a",
+          "#212825",
+          "#3e4843",
+          "#5e6963",
+          "#818c86",
+          "#a7b1ab",
+          "#cbd3cf",
+          "#e9f1ec"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Second Ink",
+        "canonical": "oklch(43.0% 0.018 164)",
+        "tonalRamp": [
+          "#070d0a",
+          "#212825",
+          "#3e4843",
+          "#5d6963",
+          "#818c86",
+          "#a6b1ab",
+          "#cad4cf",
+          "#e9f1ed"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "oklch(83.3% 0.016 123)",
+        "tonalRamp": [
+          "#0a0c08",
+          "#252722",
+          "#44463f",
+          "#64685e",
+          "#878b81",
+          "#acafa7",
+          "#cfd2cb",
+          "#edefe9"
+        ]
+      },
+      "wall-dark": {
+        "role": "neutral",
+        "displayName": "Wall, dark",
+        "canonical": "oklch(19.7% 0.011 164)",
+        "tonalRamp": [
+          "#090c0a",
+          "#232825",
+          "#414744",
+          "#616864",
+          "#848b87",
+          "#a9b0ac",
+          "#cdd2d0",
+          "#ebf0ed"
+        ]
+      },
+      "panel-dark": {
+        "role": "neutral",
+        "displayName": "Panel, dark",
+        "canonical": "oklch(23.8% 0.014 164)",
+        "tonalRamp": [
+          "#080c0a",
+          "#222825",
+          "#404743",
+          "#606964",
+          "#838c87",
+          "#a8b0ac",
+          "#ccd3cf",
+          "#eaf0ed"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink, dark",
+        "canonical": "oklch(93.6% 0.011 123)",
+        "tonalRamp": [
+          "#0b0c09",
+          "#262723",
+          "#444641",
+          "#656761",
+          "#888a84",
+          "#adafa9",
+          "#d0d2cd",
+          "#edefeb"
+        ]
+      },
+      "ink-2-dark": {
+        "role": "neutral",
+        "displayName": "Second Ink, dark",
+        "canonical": "oklch(75.0% 0.015 155)",
+        "tonalRamp": [
+          "#080c0a",
+          "#232824",
+          "#404742",
+          "#606963",
+          "#838c86",
+          "#a8b0ab",
+          "#ccd3ce",
+          "#eaf0ec"
+        ]
+      },
+      "rule-dark": {
+        "role": "neutral",
+        "displayName": "Rule, dark",
+        "canonical": "oklch(33.6% 0.018 161)",
+        "tonalRamp": [
+          "#080d0a",
+          "#212824",
+          "#3e4842",
+          "#5e6963",
+          "#818c86",
+          "#a7b1ab",
+          "#cbd3ce",
+          "#e9f1ec"
+        ]
+      },
+      "green-dark": {
+        "role": "primary",
+        "displayName": "Plate Green, dark wall",
+        "canonical": "oklch(44.3% 0.072 166)",
+        "tonalRamp": [
+          "#000f08",
+          "#062e21",
+          "#214f3e",
+          "#3b735d",
+          "#619680",
+          "#8cbaa6",
+          "#b4dcca",
+          "#d6f8e8"
+        ]
+      },
+      "off-dark": {
+        "role": "neutral",
+        "displayName": "Lamp Off, dark",
+        "canonical": "oklch(55.8% 0.017 158)",
+        "tonalRamp": [
+          "#080c0a",
+          "#222824",
+          "#3f4742",
+          "#5f6962",
+          "#828c86",
+          "#a7b1ab",
+          "#cbd3ce",
+          "#e9f0ec"
+        ]
+      },
+      "error-dark": {
+        "role": "secondary",
+        "displayName": "Error Text, dark wall",
+        "canonical": "oklch(76.1% 0.143 28)",
+        "tonalRamp": [
+          "#210000",
+          "#4c0807",
+          "#78241f",
+          "#a64038",
+          "#cc675c",
+          "#ec9287",
+          "#febfb6",
+          "#ffe9e6"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The sign word on the plate."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The level reading on the plate."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "The product name in the bar."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Tabs and buttons."
+      },
+      "stage": {
+        "displayName": "Stage",
+        "purpose": "The name of each signal stage, beside its lamp."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Reading text, values and form labels."
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "Muted helper text under controls and sections."
+      }
+    },
+    "shadows": [
+      {
+        "name": "plate-line",
+        "value": "inset 0 0 0 5px var(--green), inset 0 0 0 7px #fbfbf6cc",
+        "purpose": "The painted inset line on green and red plates: a 2px line set 5px in. The first colour matches the plate."
+      },
+      {
+        "name": "plate-line-fault",
+        "value": "inset 0 0 0 5px var(--amber), inset 0 0 0 7px #16201bcc",
+        "purpose": "The same inset line in ink on the amber plate."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Ease-out curve for state colour changes."
+      },
+      {
+        "name": "state-change",
+        "value": "background-color .6s cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Plate, lamp and connector colour when the state changes. Nothing else moves."
+      },
+      {
+        "name": "control-hover",
+        "value": "background-color .15s, color .15s",
+        "purpose": "Button hover inversion."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "transition: none",
+        "purpose": "All transitions are off under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "path-tight",
+        "value": "max-width: 26rem"
+      },
+      {
+        "name": "phone",
+        "value": "max-width: 30rem"
+      },
+      {
+        "name": "two-columns",
+        "value": "min-width: 46rem"
+      },
+      {
+        "name": "page-max",
+        "value": "60rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Sign plate, standing by",
+      "kind": "custom",
+      "refersTo": "sign",
+      "description": "The page's answer when the board is ready and the input is quiet. One per page, first under the bar.",
+      "html": "<section class=\"ds-sign\" aria-label=\"Signal\"><div class=\"ds-sign-word\">Standing by</div><div class=\"ds-sign-level\"><span>−71.2</span> <small>dBFS</small></div><svg viewBox=\"0 0 100 30\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"Input level over the last two minutes\"><line x1=\"0\" x2=\"100\" y1=\"20\" y2=\"20\"/><polyline points=\"0,24 20,24.5 40,24 60,24.6 80,24.2 100,24.4\"/></svg><div class=\"ds-sign-axis\"><span>2 min ago</span><span>dashed: quiet below −60 dBFS</span><span>now</span></div><p>Waiting for audio on the line input</p></section>",
+      "css": ".ds-sign { background: var(--green, #1e4b3a); color: var(--on-plate, #fbfbf6); border-radius: 6px; padding: 1.4rem 1.6rem 1.25rem; box-shadow: inset 0 0 0 5px var(--green, #1e4b3a), inset 0 0 0 7px #fbfbf6cc; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: end; font: 16px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; transition: background-color .6s var(--ease, cubic-bezier(.16, 1, .3, 1)); } .ds-sign-word { font: 700 clamp(3rem, 15vw, 8rem)/.9 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .03em; text-transform: uppercase; } .ds-sign-level { font: 600 clamp(1.6rem, 7vw, 2.5rem)/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); text-align: right; white-space: nowrap; } .ds-sign-level small { font-size: .95rem; letter-spacing: .08em; opacity: .85; } .ds-sign svg { grid-column: 1 / -1; width: 100%; height: 3.25rem; margin-top: .75rem; display: block; overflow: visible; } .ds-sign polyline { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; } .ds-sign line { stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; opacity: .6; } .ds-sign-axis { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; font-size: .78rem; opacity: .9; white-space: nowrap; } .ds-sign p { grid-column: 1 / -1; margin: .6rem 0 0; font-size: .95rem; font-weight: 600; } @media (prefers-reduced-motion: reduce) { .ds-sign { transition: none; } }"
+    },
+    {
+      "name": "Sign plate, on air",
+      "kind": "custom",
+      "refersTo": "sign-live",
+      "description": "The same plate in red while audio is arriving on the line input.",
+      "html": "<section class=\"ds-sign ds-sign-live\" aria-label=\"Signal\"><div class=\"ds-sign-word\">On air</div><div class=\"ds-sign-level\"><span>−12.5</span> <small>dBFS</small></div><svg viewBox=\"0 0 100 30\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"Input level over the last two minutes\"><line x1=\"0\" x2=\"100\" y1=\"20\" y2=\"20\"/><polyline points=\"0,8 12,7 25,9 38,7.5 50,8.5 63,7 76,9 88,8 100,7.5\"/></svg><div class=\"ds-sign-axis\"><span>2 min ago</span><span>dashed: quiet below −60 dBFS</span><span>now</span></div><p>Song recognition: matched</p></section>",
+      "css": ".ds-sign { background: var(--green, #1e4b3a); color: var(--on-plate, #fbfbf6); border-radius: 6px; padding: 1.4rem 1.6rem 1.25rem; box-shadow: inset 0 0 0 5px var(--green, #1e4b3a), inset 0 0 0 7px #fbfbf6cc; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: end; font: 16px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; transition: background-color .6s var(--ease, cubic-bezier(.16, 1, .3, 1)); } .ds-sign-word { font: 700 clamp(3rem, 15vw, 8rem)/.9 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .03em; text-transform: uppercase; } .ds-sign-level { font: 600 clamp(1.6rem, 7vw, 2.5rem)/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); text-align: right; white-space: nowrap; } .ds-sign-level small { font-size: .95rem; letter-spacing: .08em; opacity: .85; } .ds-sign svg { grid-column: 1 / -1; width: 100%; height: 3.25rem; margin-top: .75rem; display: block; overflow: visible; } .ds-sign polyline { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; } .ds-sign line { stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; opacity: .6; } .ds-sign-axis { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; font-size: .78rem; opacity: .9; white-space: nowrap; } .ds-sign p { grid-column: 1 / -1; margin: .6rem 0 0; font-size: .95rem; font-weight: 600; } @media (prefers-reduced-motion: reduce) { .ds-sign { transition: none; } } .ds-sign-live { background: var(--red, #c3271d); box-shadow: inset 0 0 0 5px var(--red, #c3271d), inset 0 0 0 7px #fbfbf6cc; }"
+    },
+    {
+      "name": "Sign plate, needs attention",
+      "kind": "custom",
+      "refersTo": "sign-fault",
+      "description": "The plate in amber with ink text when the board does not answer or runs in safe mode.",
+      "html": "<section class=\"ds-sign ds-sign-fault\" aria-label=\"Signal\"><div class=\"ds-sign-word\">No answer</div><div class=\"ds-sign-level\"><span>–</span> <small>dBFS</small></div><svg viewBox=\"0 0 100 30\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"Input level over the last two minutes\"><line x1=\"0\" x2=\"100\" y1=\"20\" y2=\"20\"/><polyline points=\"\"/></svg><div class=\"ds-sign-axis\"><span>2 min ago</span><span>dashed: quiet below −60 dBFS</span><span>now</span></div><p>board unreachable, retrying…</p></section>",
+      "css": ".ds-sign { background: var(--green, #1e4b3a); color: var(--on-plate, #fbfbf6); border-radius: 6px; padding: 1.4rem 1.6rem 1.25rem; box-shadow: inset 0 0 0 5px var(--green, #1e4b3a), inset 0 0 0 7px #fbfbf6cc; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: end; font: 16px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; transition: background-color .6s var(--ease, cubic-bezier(.16, 1, .3, 1)); } .ds-sign-word { font: 700 clamp(3rem, 15vw, 8rem)/.9 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .03em; text-transform: uppercase; } .ds-sign-level { font: 600 clamp(1.6rem, 7vw, 2.5rem)/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); text-align: right; white-space: nowrap; } .ds-sign-level small { font-size: .95rem; letter-spacing: .08em; opacity: .85; } .ds-sign svg { grid-column: 1 / -1; width: 100%; height: 3.25rem; margin-top: .75rem; display: block; overflow: visible; } .ds-sign polyline { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; } .ds-sign line { stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; opacity: .6; } .ds-sign-axis { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; font-size: .78rem; opacity: .9; white-space: nowrap; } .ds-sign p { grid-column: 1 / -1; margin: .6rem 0 0; font-size: .95rem; font-weight: 600; } @media (prefers-reduced-motion: reduce) { .ds-sign { transition: none; } } .ds-sign-fault { background: var(--amber, #e5a01a); color: #16201b; box-shadow: inset 0 0 0 5px var(--amber, #e5a01a), inset 0 0 0 7px #16201bcc; }"
+    },
+    {
+      "name": "Signal path",
+      "kind": "custom",
+      "refersTo": "path",
+      "description": "One strip of three stages in signal order, each with a square lamp, a value and a note.",
+      "html": "<ol class=\"ds-path\" aria-label=\"Signal path\"><li class=\"ds-live\"><b>Line in</b><span>Audio</span><small>the 3.5 mm jack</small></li><li class=\"ds-ready\"><b>Stream</b><span>FLAC</span><small>port 8000, any player</small></li><li class=\"ds-fault\"><b>Sonos</b><span>No answer</span><small>retrying</small></li></ol>",
+      "css": ".ds-path { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; list-style: none; background: var(--panel, #f8f8f3); color: var(--ink, #16201b); border: 1px solid var(--rule, #c6cabf); border-radius: 6px; font: 16px/1.5 system-ui, sans-serif; } .ds-path li { padding: .75rem .9rem .8rem; min-width: 0; } .ds-path li + li { border-left: 1px solid var(--rule, #c6cabf); } .ds-path b { display: flex; align-items: center; gap: .45rem; font: 700 .95rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .1em; text-transform: uppercase; } .ds-path b::before { content: ''; width: .7rem; height: .7rem; background: var(--off, #7b857f); border-radius: 2px; flex: none; transition: background-color .6s var(--ease, cubic-bezier(.16, 1, .3, 1)); } .ds-path b::after { content: ''; flex: 1; height: 2px; background: var(--rule, #c6cabf); margin-right: -.9rem; transition: background-color .6s var(--ease, cubic-bezier(.16, 1, .3, 1)); } .ds-path li:last-child b::after { display: none; } .ds-path .ds-live b::before, .ds-path .ds-live b::after { background: var(--red, #c3271d); } .ds-path .ds-ready b::before { background: var(--green, #1e4b3a); } .ds-path .ds-fault b::before { background: var(--amber, #e5a01a); } .ds-path span { display: block; font-size: 1.15rem; font-weight: 600; margin-top: .35rem; overflow-wrap: anywhere; } .ds-path small { display: block; color: var(--ink-2, #47534d); font-size: .82rem; overflow-wrap: anywhere; }"
+    },
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "The default action: panel background, ink border, condensed capitals.",
+      "html": "<button class=\"ds-btn\" type=\"button\">Stop</button>",
+      "css": ".ds-btn { font: 600 1.05rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .08em; text-transform: uppercase; color: var(--ink, #16201b); background: var(--panel, #f8f8f3); border: 1.5px solid var(--ink, #16201b); border-radius: 4px; padding: .55rem .9rem; min-height: 2.75rem; cursor: pointer; transition: background-color .15s, color .15s; } .ds-btn:hover:not(:disabled) { background: var(--ink, #16201b); color: var(--wall, #ecede6); } .ds-btn:focus-visible { outline: 3px solid var(--focus, #16201b); outline-offset: 2px; } .ds-btn:disabled { opacity: .45; cursor: not-allowed; }"
+    },
+    {
+      "name": "Filled button",
+      "kind": "button",
+      "refersTo": "button-go",
+      "description": "The one filled action on a page. Playback uses it for Play.",
+      "html": "<button class=\"ds-btn ds-btn-go\" type=\"button\">Play</button>",
+      "css": ".ds-btn { font: 600 1.05rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .08em; text-transform: uppercase; color: var(--ink, #16201b); background: var(--panel, #f8f8f3); border: 1.5px solid var(--ink, #16201b); border-radius: 4px; padding: .55rem .9rem; min-height: 2.75rem; cursor: pointer; transition: background-color .15s, color .15s; } .ds-btn:hover:not(:disabled) { background: var(--ink, #16201b); color: var(--wall, #ecede6); } .ds-btn:focus-visible { outline: 3px solid var(--focus, #16201b); outline-offset: 2px; } .ds-btn:disabled { opacity: .45; cursor: not-allowed; } .ds-btn-go { background: var(--green, #1e4b3a); border-color: var(--green, #1e4b3a); color: #fbfbf6; } .ds-btn-go:hover:not(:disabled) { background: var(--ink, #16201b); border-color: var(--ink, #16201b); color: var(--wall, #ecede6); }"
+    },
+    {
+      "name": "Quiet button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "A smaller button for secondary actions beside a main pair.",
+      "html": "<button class=\"ds-btn ds-btn-quiet\" type=\"button\">Find speakers</button>",
+      "css": ".ds-btn { font: 600 1.05rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .08em; text-transform: uppercase; color: var(--ink, #16201b); background: var(--panel, #f8f8f3); border: 1.5px solid var(--ink, #16201b); border-radius: 4px; padding: .55rem .9rem; min-height: 2.75rem; cursor: pointer; transition: background-color .15s, color .15s; } .ds-btn:hover:not(:disabled) { background: var(--ink, #16201b); color: var(--wall, #ecede6); } .ds-btn:focus-visible { outline: 3px solid var(--focus, #16201b); outline-offset: 2px; } .ds-btn:disabled { opacity: .45; cursor: not-allowed; } .ds-btn-quiet { font-size: .92rem; min-height: 2.4rem; padding: .4rem .7rem; border-width: 1px; }"
+    },
+    {
+      "name": "Select field",
+      "kind": "input",
+      "refersTo": "select",
+      "description": "A native select with its label above and a muted note below.",
+      "html": "<div class=\"ds-field\"><label for=\"ds-format\">Format</label><select id=\"ds-format\"><option>MP3</option><option>FLAC</option></select><p>Applies on next Play.</p></div>",
+      "css": ".ds-field { font: 16px/1.5 system-ui, sans-serif; color: var(--ink, #16201b); } .ds-field label { display: block; font-weight: 600; margin: 0 0 .3rem; } .ds-field select { font: inherit; width: 100%; color: var(--ink, #16201b); background: var(--panel, #f8f8f3); border: 1.5px solid var(--ink, #16201b); border-radius: 4px; padding: .55rem .9rem; min-height: 2.75rem; } .ds-field select:focus-visible { outline: 3px solid var(--focus, #16201b); outline-offset: 2px; } .ds-field select:disabled { opacity: .45; cursor: not-allowed; } .ds-field p { margin: .5rem 0; color: var(--ink-2, #47534d); font-size: .9rem; }"
+    },
+    {
+      "name": "Bar",
+      "kind": "nav",
+      "refersTo": "bar",
+      "description": "The same ink bar on every page: the product name, then the three pages.",
+      "html": "<header class=\"ds-bar\"><div><span class=\"ds-bar-name\">Linecast</span><a href=\"#\" aria-current=\"page\">Playback</a><a href=\"#\">Settings</a><a href=\"#\">System</a></div></header>",
+      "css": ".ds-bar { background: #16201b; color: #fbfbf6; } .ds-bar div { padding: 0 1rem; display: flex; align-items: stretch; gap: 1.25rem; } .ds-bar-name { font: 700 1.5rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .06em; padding: .9rem 0; margin-right: auto; } .ds-bar a { color: inherit; font: 600 1.05rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .08em; text-transform: uppercase; text-decoration: none; padding: 1.1rem 0 .85rem; border-bottom: 4px solid transparent; } .ds-bar a:hover { border-color: #fbfbf680; } .ds-bar a[aria-current] { border-color: #fbfbf6; } .ds-bar a:focus-visible { outline: 3px solid #fbfbf6; outline-offset: 2px; }"
+    },
+    {
+      "name": "Facts",
+      "kind": "custom",
+      "description": "A two-column list of system counters with hairline rules. Nothing is hidden.",
+      "html": "<dl class=\"ds-facts\"><dt>Mode</dt><dd>normal</dd><dt>Boots</dt><dd>14</dd><dt>Healthy for</dt><dd>3 h 12 min</dd></dl>",
+      "css": ".ds-facts { display: grid; grid-template-columns: 9.5rem 1fr; margin: 0; border-top: 1px solid var(--rule, #c6cabf); font: .92rem/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--ink, #16201b); } .ds-facts dt, .ds-facts dd { padding: .4rem 0; border-bottom: 1px solid var(--rule, #c6cabf); margin: 0; } .ds-facts dt { color: var(--ink-2, #47534d); padding-right: 1rem; } .ds-facts dd { overflow-wrap: anywhere; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "On Air",
+    "overview": "The pages are the door of a broadcast studio. One flat enamel plate hangs on a painted wall, and its colour answers the first question a visitor has: is sound getting through. Green stands by, red is on air, amber needs attention. Everything under the plate is plain: a strip that follows the signal from the jack to the speaker, then ordinary web controls and readable text.\n\nThe system is flat and quiet. It has no glow, no gradient and no drop shadow. Signs, headings, tabs and buttons speak in condensed capitals. Reading text uses the device's own face. Figures are tabular everywhere, because levels, counters and uptimes change in place.\n\nThe board serves these pages from its own flash, and the firmware image has little room left. The three pages share one stylesheet and one script, about 43 kB together and unminified. Every control is a standard web control: `button`, `select`, checkbox, `audio`, `dl`. The condensed face is the only asset from the internet. It loads without blocking, and the page must read correctly without it.",
+    "keyCharacteristics": [
+      "One sign plate per page carries the state. Its colour is the answer.",
+      "Four state colours with fixed meanings: green, red, amber, grey.",
+      "Flat surfaces. A thin inset line on the plate is the only ornament.",
+      "Condensed capitals for signs and controls; the system face for reading.",
+      "Standard controls, small files, no dependence on the network beyond the board.",
+      "Light and dark walls share the same red and amber plates."
+    ],
+    "rules": [
+      {
+        "name": "The Fixed Meaning Rule",
+        "body": "Green means standing by or ready. Red means carrying audio. Amber means needs attention. Grey means off. A plate or lamp never uses these colours for anything else.",
+        "section": "colors"
+      },
+      {
+        "name": "The Word With The Colour Rule",
+        "body": "Every plate and every lamp carries a word that says the same thing as its colour. Colour never carries state alone.",
+        "section": "colors"
+      },
+      {
+        "name": "The Shared Plate Rule",
+        "body": "Red, amber and plate white are the same on both walls. Only the wall, panel, inks, rule, green and lamp-off change for dark.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sign Voice Rule",
+        "body": "Condensed capitals are for the plate, headings, tabs, buttons and stage names. Sentences, values, form labels and notes use the system face in sentence case.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Figures are tabular on every page, so changing numbers do not shift their neighbours.",
+        "section": "typography"
+      },
+      {
+        "name": "The Optional Face Rule",
+        "body": "The page must work without the display face. Never block rendering on it, and never size a layout that only fits the condensed width.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Enamel Rule",
+        "body": "Plates and panels are solid colour. No gradient, no glow, no outer shadow, at rest or in any state.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do open every page with one sign plate whose colour and word state the page's answer.",
+      "Do keep the four state meanings: green ready, red carrying audio, amber needs attention, grey off.",
+      "Do pair every state colour with a word.",
+      "Do put ink text on amber and plate white text on green and red.",
+      "Do use standard web controls and let them keep their native behaviour.",
+      "Do keep additions small. The pages live in firmware flash, so prefer a shared rule in the one stylesheet to a new one.",
+      "Do check new layouts in the fallback face, on a 390px phone, and on the dark wall.",
+      "Do limit motion to state colour changes of 0.6s, and switch it off for reduced motion."
+    ],
+    "donts": [
+      "Don't use plate red for emphasis or decoration. On a plate or lamp it means audio is passing.",
+      "Don't add gradients, glows or outer shadows.",
+      "Don't add a second filled button to a page.",
+      "Don't make the page depend on the display face or on any other internet asset.",
+      "Don't set sentences, values or form labels in condensed capitals.",
+      "Don't round lamps into dots or controls into pills.",
+      "Don't hide system counters behind disclosure controls.",
+      "Don't bundle images, icon sets or script libraries into the firmware pages. Cover art comes from the song's own address."
+    ]
+  }
+}

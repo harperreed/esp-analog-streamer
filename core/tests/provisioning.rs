@@ -2,6 +2,7 @@
 // ABOUTME: Checks action order, that old credentials survive every failure, and that nothing prints a secret.
 
 use esp_shazam_core::improv::{self, Command, DecodeError, ErrorCode, Response, Rpc, State};
+use esp_shazam_core::ota_auth::{Setting, Status, RANDOM_BYTES};
 use esp_shazam_core::provisioning::{
     dashboard_url, hostname, Action, Controller, CredentialError, Credentials, DeviceInfo, Event,
     Network, TrialId, TrialStep, TrialWatch, MAX_PASSWORD_BYTES, MAX_SCAN_RESULTS, MAX_SSID_BYTES,
@@ -34,11 +35,11 @@ fn old_credentials() -> Credentials {
 }
 
 fn unconfigured() -> Controller {
-    Controller::new(info(), None)
+    Controller::new(info(), None, Status::Undecided)
 }
 
 fn configured() -> Controller {
-    Controller::new(info(), Some(old_credentials()))
+    Controller::new(info(), Some(old_credentials()), Status::Undecided)
 }
 
 fn wifi_bytes(ssid: &[u8], password: &[u8]) -> Event {
@@ -853,9 +854,9 @@ fn a_trial_abandoned_by_its_client_times_out_and_setup_stays_available() {
 fn the_hostname_is_the_product_name_and_the_station_address_in_lowercase_hex() {
     assert_eq!(
         hostname(&[0xA1, 0xB2, 0xC3, 0x0D, 0x0E, 0xF6]),
-        "esp-shazam-a1b2c30d0ef6"
+        "linecast-a1b2c30d0ef6"
     );
-    assert_eq!(hostname(&[0; 6]), "esp-shazam-000000000000");
+    assert_eq!(hostname(&[0; 6]), "linecast-000000000000");
     // One DNS label, and short enough for a DHCP host name.
     assert!(hostname(&[0xFF; 6]).len() <= 32);
 }
@@ -973,6 +974,150 @@ fn an_address_too_long_for_a_frame_is_left_out() {
         ),
         [state(State::Provisioned), result(Rpc::CurrentState, &[])]
     );
+}
+
+const UPDATE_TOKEN: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+
+fn updates_on() -> Setting {
+    Setting::turned_on([0x5A; RANDOM_BYTES])
+}
+
+fn ask_updates() -> Event {
+    Event::Command(Command::RequestUpdateSetting)
+}
+
+fn set_updates(on: bool) -> Event {
+    Event::Command(Command::SetUpdates { on })
+}
+
+#[test]
+fn the_update_setting_is_read_as_one_word_and_never_with_the_token() {
+    for (status, word) in [
+        (Status::Undecided, "undecided"),
+        (Status::Off, "off"),
+        (Status::On, "on"),
+    ] {
+        let mut controller = Controller::new(info(), None, status);
+        assert_eq!(controller.updates(), status);
+        for _ in 0..2 {
+            assert_eq!(
+                handle(&mut controller, ask_updates()),
+                [result(Rpc::UpdateSetting, &[word])]
+            );
+        }
+        assert_eq!(controller.state(), State::Ready);
+    }
+}
+
+#[test]
+fn turning_updates_on_stores_first_and_then_returns_the_new_token_once() {
+    let mut controller = unconfigured();
+    // Nothing is answered until the firmware has stored the setting.
+    assert_eq!(
+        handle(&mut controller, set_updates(true)),
+        [Action::SetUpdates { on: true }]
+    );
+    assert_eq!(controller.updates(), Status::Undecided);
+    assert_eq!(
+        handle(&mut controller, Event::UpdatesSet(updates_on())),
+        [result(Rpc::SetUpdates, &["on", UPDATE_TOKEN])]
+    );
+    assert_eq!(controller.updates(), Status::On);
+    // Reading the setting afterwards gives the word alone.
+    assert_eq!(
+        handle(&mut controller, ask_updates()),
+        [result(Rpc::UpdateSetting, &["on"])]
+    );
+    assert_redacted_token(&format!("{controller:?}"));
+}
+
+#[test]
+fn turning_updates_off_stores_first_and_then_confirms() {
+    let mut controller = Controller::new(info(), Some(old_credentials()), Status::On);
+    assert_eq!(
+        handle(&mut controller, set_updates(false)),
+        [Action::SetUpdates { on: false }]
+    );
+    assert_eq!(controller.updates(), Status::On);
+    assert_eq!(
+        handle(&mut controller, Event::UpdatesSet(Setting::Off)),
+        [result(Rpc::SetUpdates, &["off"])]
+    );
+    assert_eq!(controller.updates(), Status::Off);
+}
+
+#[test]
+fn a_setting_that_was_not_stored_reports_an_error_and_changes_nothing() {
+    let mut controller = Controller::new(info(), None, Status::Off);
+    handle(&mut controller, set_updates(true));
+    assert_eq!(
+        handle(&mut controller, Event::UpdatesNotSet),
+        [error(ErrorCode::Unknown)]
+    );
+    assert_eq!(controller.updates(), Status::Off);
+    // The next command clears the error, as for every command.
+    assert_eq!(
+        handle(&mut controller, ask_updates()),
+        [error(ErrorCode::None), result(Rpc::UpdateSetting, &["off"])]
+    );
+}
+
+#[test]
+fn the_update_setting_changes_on_a_running_board_without_a_restart() {
+    let mut controller = configured();
+    handle(&mut controller, Event::RuntimeStarted);
+    handle(&mut controller, Event::Online { url: URL.into() });
+    let actions = handle(&mut controller, set_updates(true));
+    assert_eq!(actions, [Action::SetUpdates { on: true }]);
+    assert_eq!(
+        handle(&mut controller, Event::UpdatesSet(updates_on())),
+        [result(Rpc::SetUpdates, &["on", UPDATE_TOKEN])]
+    );
+    assert_eq!(controller.state(), State::Provisioned);
+    assert_eq!(controller.committed(), Some(&old_credentials()));
+}
+
+#[test]
+fn the_update_setting_changes_during_a_trial_without_touching_it() {
+    let mut controller = unconfigured();
+    let trial = start_trial(&mut controller, SSID, PASSWORD);
+    assert_eq!(
+        handle(&mut controller, set_updates(false)),
+        [Action::SetUpdates { on: false }]
+    );
+    assert_eq!(
+        handle(&mut controller, Event::UpdatesSet(Setting::Off)),
+        [result(Rpc::SetUpdates, &["off"])]
+    );
+    assert_eq!(controller.state(), State::Provisioning);
+    // The trial goes on to its own result.
+    let actions = handle(&mut controller, connected(trial));
+    assert!(matches!(actions[..], [Action::Persist { .. }]));
+}
+
+#[test]
+fn a_board_about_to_restart_ignores_the_update_commands() {
+    let mut controller = configured();
+    handle(&mut controller, Event::RuntimeStarted);
+    handle(&mut controller, wifi(SSID, PASSWORD));
+    assert_eq!(handle(&mut controller, set_updates(true)), []);
+    assert_eq!(handle(&mut controller, ask_updates()), []);
+}
+
+#[test]
+fn debug_output_never_shows_the_update_token() {
+    let mut controller = unconfigured();
+    let event = Event::UpdatesSet(updates_on());
+    assert_redacted_token(&format!("{event:?}"));
+    let replies = handle(&mut controller, event);
+    assert_redacted_token(&format!("{replies:?}"));
+    assert_redacted_token(&format!("{controller:?}"));
+}
+
+fn assert_redacted_token(text: &str) {
+    assert!(!text.contains(UPDATE_TOKEN), "{text}");
+    let decimal = format!("{:?}", UPDATE_TOKEN.as_bytes());
+    assert!(!text.contains(decimal.trim_matches(['[', ']'])), "{text}");
 }
 
 /// The secret text, and the decimal bytes a derived `Debug` of a byte vector would print.

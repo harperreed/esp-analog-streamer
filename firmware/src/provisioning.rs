@@ -1,5 +1,5 @@
-// ABOUTME: Serial Wi-Fi setup on the main thread: Improv over the console, one connection trial at a time, the stored
-// ABOUTME: record, and the credentials a restart carries in RTC memory. The decisions live in core::provisioning.
+// ABOUTME: Serial setup on the main thread: Improv over the console, one Wi-Fi connection trial at a time, the stored
+// ABOUTME: record, the credentials a restart carries in RTC memory, and the update choice. The decisions live in core::provisioning.
 
 //! # Who owns the station
 //!
@@ -22,6 +22,14 @@
 //! controller as a Wi-Fi settings command. They are tried once, and only a trial that connects
 //! is written to flash. A power cycle clears RTC memory: the client then sees "ready" or
 //! "provisioned" and the person sends the settings again.
+//!
+//! # The update choice
+//!
+//! The same link carries the two commands that read and set whether the board accepts
+//! over-the-air updates (`core::improv`, `Rpc::UpdateSetting` and `Rpc::SetUpdates`). They work
+//! in every phase and need no restart: [`Service`] holds `ota_auth::Updates` and stores the new
+//! setting on this task, one short NVS string write, as the input gain and Sonos settings are
+//! stored while audio runs. The web server only reads the result.
 
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
@@ -42,6 +50,7 @@ use esp_shazam_core::wifi_config::{carry_decode, carry_encode, CARRY_BYTES};
 
 use crate::health;
 use crate::net::{self, WifiStation};
+use crate::ota_auth::Updates;
 use crate::serial::Console;
 use crate::wifi_config::Store;
 
@@ -63,7 +72,7 @@ const RETRY_MS: u64 = 5_000;
 const TRIAL_SETTLE_MS: u64 = 500;
 
 /// What the Improv "device information" reply names.
-const FIRMWARE_NAME: &str = "esp-shazam";
+const FIRMWARE_NAME: &str = "Linecast";
 const CHIP_FAMILY: &str = "ESP32";
 
 fn carry(credentials: &Credentials) {
@@ -104,6 +113,7 @@ pub struct Service {
     transport: Transport<Console>,
     controller: Controller,
     store: Store,
+    updates: Updates,
     trial: Option<LiveTrial>,
     events: VecDeque<Event>,
     last_tick_ms: u64,
@@ -117,7 +127,7 @@ pub struct Service {
 pub struct ConfiguredNetwork {
     /// Applied with the stored credentials; connected unless the network is out of reach.
     pub station: WifiStation,
-    /// `esp-shazam-` and the station's hardware address.
+    /// `linecast-` and the station's hardware address.
     pub hostname: String,
     pub service: Service,
 }
@@ -240,6 +250,19 @@ impl Service {
                 carry(&credentials);
                 health::restart(Reason::Planned)
             }
+            Action::SetUpdates { on } => {
+                self.events.push_back(match self.updates.set(on) {
+                    Ok(setting) => {
+                        // The word only: the token goes into the reply and nowhere else.
+                        log::info!("updates: turned {} over USB", setting.status().as_str());
+                        Event::UpdatesSet(setting)
+                    }
+                    Err(error) => {
+                        log::error!("updates: setting not changed: {error:#}");
+                        Event::UpdatesNotSet
+                    }
+                });
+            }
         }
         false
     }
@@ -322,6 +345,8 @@ pub fn run(
 ) -> Result<ConfiguredNetwork> {
     let store = Store::open(nvs.clone())?;
     let stored = store.load()?;
+    // Before the first serial poll and long before the web server: both read what this loads.
+    let updates = Updates::start(nvs.clone(), crate::config::CONFIG.ota_token);
     let mut station = net::open_station(modem, sysloop, nvs, stored.is_some())?;
     let hostname = hostname(&station.mac()?);
     let info = DeviceInfo::new(
@@ -333,8 +358,9 @@ pub fn run(
     .map_err(|error| anyhow!("device information: {error}"))?;
     let mut service = Service {
         transport: Transport::new(Console::open()?),
-        controller: Controller::new(info, stored),
+        controller: Controller::new(info, stored, crate::ota_auth::status()),
         store,
+        updates,
         trial: None,
         events: VecDeque::new(),
         last_tick_ms: 0,

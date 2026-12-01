@@ -1587,6 +1587,16 @@ Read from source and built; no board has run it (`docs/usb-setup.md`).
   credentials takes this firmware over the air: the first boot imports the credentials the
   old Wi-Fi driver saved (`net::driver_credentials`). A pending image with no settings that
   connect restarts at once, so the bootloader rolls back. Keep both rules when changing setup.
-- **`esp-shazam.local` is gone.** The name is `esp-shazam-<station MAC>`. Scripts that default
+- **The update token is per board and stored, not compiled (2026-11-30).** The setting is
+  `undecided`, `off` or `on` in NVS namespace `ota_setup`; only the USB commands `0xE0` and
+  `0xE1` change it (`scripts/improv-serial updates show|on|off`, `firmware/src/ota_auth.rs`).
+  `ota_token` in `cfg.toml` is a seed: a board with no stored setting adopts it once, which is
+  what keeps boards from compiled-token firmware updatable without USB. A stored value the
+  firmware cannot read, or a namespace it cannot open, leaves the board `undecided` and adopts
+  nothing: that fails closed and then needs USB. Do not consult
+  `CONFIG.ota_token` anywhere else, and do not add an HTTP route that changes the setting or
+  returns the token. A raw UART capture of `updates on` holds the new token: the reply shares
+  the wire with the log. `scripts/ota-push` lost `--token`; use `--token-file`.
+- **`esp-shazam.local` is gone.** The product is Linecast (2026-11-30) and the name is `linecast-<station MAC>`; boards updated from earlier firmware change name on that update. The repository, crates and ELF keep `esp-shazam`. Scripts that default
   to the old name need HOST. A USB scan takes the radio off its channel for about 2.4 s, and a
   browser setup dialog scans every few seconds: expect stream gaps while one is open.

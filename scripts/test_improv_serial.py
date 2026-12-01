@@ -1,11 +1,13 @@
 # ABOUTME: Checks the host Improv Serial tool against the byte fixtures the firmware's codec is pinned to, and
-# ABOUTME: runs whole conversations over a real pseudo-terminal with boot noise. Never opens a board's port.
+# ABOUTME: runs whole conversations over a real pseudo-terminal with boot noise, the update choice included. Never opens a board's port.
 import contextlib
 import io
 import json
 import os
 import pty
 import select
+import stat
+import tempfile
 import threading
 import time
 import tty
@@ -18,7 +20,8 @@ import improv_serial
 FIXTURES = json.loads((Path(__file__).resolve().parent.parent / 'core/tests/fixtures/improv/frames.json').read_text())
 COMMANDS = {fixture['name']: fixture for fixture in FIXTURES['commands']}
 RESPONSES = {fixture['name']: fixture for fixture in FIXTURES['responses']}
-RPC_IDS = {'wifi_settings': 1, 'current_state': 2, 'device_info': 3, 'scan': 4}
+RPC_IDS = {'wifi_settings': 1, 'current_state': 2, 'device_info': 3, 'scan': 4, 'update_setting': 0xE0, 'set_updates': 0xE1}
+TOKEN = RESPONSES['set_updates_result_on_with_made_up_token']['strings'][1]
 SSID = COMMANDS['wifi_settings']['ssid']
 PASSWORD = COMMANDS['wifi_settings']['password']
 BOOT_NOISE = (b'ets Jul 29 2019 12:21:46\r\n\r\nrst:0xc (SW_CPU_RESET),boot:0x1f (SPI_FAST_FLASH_BOOT)\r\n'
@@ -42,16 +45,18 @@ def on_the_wire(*names):
 
 class FixtureTests(unittest.TestCase):
     def test_every_command_fixture_is_what_the_tool_sends(self):
-        self.assertEqual(len(COMMANDS), 6)
+        self.assertEqual(len(COMMANDS), 9)
         for name, fixture in COMMANDS.items():
             if fixture['command'] == 'wifi_settings':
                 sent = improv_serial.wifi_settings(fixture['ssid'], fixture['password'])
+            elif fixture['command'] == 'set_updates':
+                sent = improv_serial.set_updates(fixture['on'])
             else:
                 sent = improv_serial.rpc(RPC_IDS[fixture['command']])
             self.assertEqual(sent.hex(), fixture['hex'], name)
 
     def test_every_response_fixture_decodes_to_its_meaning(self):
-        self.assertEqual(len(RESPONSES), 15)
+        self.assertEqual(len(RESPONSES), 20)
         for name, fixture in RESPONSES.items():
             packet_type, data = improv_serial.decode(response(name))
             if fixture['type'] == 'current_state':
@@ -299,6 +304,140 @@ class PseudoTerminalTests(unittest.TestCase):
         self.assertEqual((code, out.getvalue()), (1, ''))
         self.assertIn('no Improv Serial answer', err.getvalue())
 
+    def ready(self):
+        return (command('request_current_state'), on_the_wire('state_ready'))
+
+    def test_updates_show_prints_the_setting_and_nothing_else(self):
+        for name, word in (('update_setting_undecided', 'undecided'), ('update_setting_off', 'off'), ('update_setting_on', 'on')):
+            board = self.board([self.ready(), (command('request_update_setting'), b'I (3) log\n' + on_the_wire('error_none', name))])
+            self.assertEqual(self.run_tool('updates', 'show'), (0, f'updates={word}\n', ''))
+            self.assertEqual(board.unexpected, [])
+            board.stop.set()
+            board.join(2)
+
+    def test_updates_off_confirms(self):
+        board = self.board([self.ready(), (command('set_updates_off'), on_the_wire('set_updates_result_off'))])
+        self.assertEqual(self.run_tool('updates', 'off'), (0, 'updates=off\n', ''))
+        self.assertEqual(bytes(board.received).count(command('set_updates_off')), 1)
+
+    def test_updates_on_writes_the_token_to_a_private_file_and_never_prints_it(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        board = self.board([self.ready(),
+                            (command('set_updates_on'), on_the_wire('set_updates_result_on_with_made_up_token'))])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, out, err), (0, f'updates=on token_file={path}\n', ''))
+        self.assertEqual(path.read_text(), TOKEN + '\n')
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertNotIn(TOKEN, out + err)
+        # The request went out once: a repeat would make a second token and end the first.
+        self.assertEqual(bytes(board.received).count(command('set_updates_on')), 1)
+        self.assertEqual([entry.name for entry in path.parent.iterdir()], ['token'])
+
+    def test_updates_on_refuses_an_existing_token_file_before_it_asks_the_board(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        path.write_text('the-old-token\n')
+        board = self.board([])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn('--force', err)
+        self.assertNotIn('the-old-token', err)
+        self.assertEqual(path.read_text(), 'the-old-token\n')
+        self.assertEqual(bytes(board.received), b'')
+
+    def test_updates_on_with_force_replaces_the_file_and_keeps_it_private(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        path.write_text('the-old-token\n')
+        path.chmod(0o644)
+        self.board([self.ready(), (command('set_updates_on'), on_the_wire('set_updates_result_on_with_made_up_token'))])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path), '--force')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(path.read_text(), TOKEN + '\n')
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_a_board_that_refuses_leaves_the_old_token_file_and_no_stray_file(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        path.write_text('the-old-token\n')
+        self.board([self.ready(), (command('set_updates_on'), on_the_wire('error_unknown'))])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path), '--force')
+        self.assertEqual((code, out), (1, ''))
+        self.assertEqual(err, 'FAIL  the board reports: unknown error\n')
+        self.assertEqual(path.read_text(), 'the-old-token\n')
+        self.assertEqual([entry.name for entry in path.parent.iterdir()], ['token'])
+
+    def test_a_token_that_cannot_be_saved_says_that_updates_are_on_and_what_to_do(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        board = self.board([self.ready(),
+                            (command('set_updates_on'), on_the_wire('set_updates_result_on_with_made_up_token'))])
+        # Another program creates the file after the tool reserved it and before the board answered.
+        real_state = improv_serial.Client.state
+
+        def state_then_collide(client, wait_s):
+            path.write_text('someone-else\n')
+            return real_state(client, wait_s)
+
+        with mock.patch.object(improv_serial.Client, 'state', state_then_collide):
+            code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn('updates are on, but the token was not saved', err)
+        self.assertIn('updates on', err)
+        self.assertNotIn(TOKEN, err)
+        self.assertEqual(path.read_text(), 'someone-else\n')
+        self.assertEqual([entry.name for entry in path.parent.iterdir()], ['token'])
+        self.assertEqual(board.unexpected, [])
+
+    def test_updates_on_refuses_a_path_it_could_not_finish_with_before_it_asks_the_board(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        board = self.board([])
+        for argv in (['--token-file', str(directory), '--force'], ['--token-file', '']):
+            code, out, err = self.run_tool('updates', 'on', *argv)
+            self.assertEqual((code, out), (1, ''), argv)
+            self.assertTrue(err.startswith('FAIL  '), err)
+        self.assertEqual(bytes(board.received), b'')
+
+    def test_updates_on_saves_the_token_where_hard_links_are_not_supported(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        self.board([self.ready(), (command('set_updates_on'), on_the_wire('set_updates_result_on_with_made_up_token'))])
+        with mock.patch.object(improv_serial.os, 'link', side_effect=PermissionError(1, 'Operation not permitted')):
+            code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(path.read_text(), TOKEN + '\n')
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual([entry.name for entry in path.parent.iterdir()], ['token'])
+
+    def test_an_unrelated_connection_error_does_not_end_updates_on(self):
+        # A Wi-Fi trial that fails at boot reports "unable to connect" on the same line.
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        reply = on_the_wire('error_unable_to_connect', 'state_ready', 'set_updates_result_on_with_made_up_token')
+        self.board([self.ready(), (command('set_updates_on'), reply)])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(path.read_text(), TOKEN + '\n')
+
+    def test_updates_on_without_an_answer_says_the_setting_may_have_changed(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        self.board([self.ready(), (command('set_updates_on'), b'')])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn('may have changed', err)
+        self.assertIn('updates show', err)
+
+    def test_earlier_firmware_without_the_update_choice_is_named_as_such(self):
+        self.board([self.ready(), (command('request_update_setting'), on_the_wire('error_unknown_rpc'))])
+        code, out, err = self.run_tool('updates', 'show')
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn('unknown RPC command', err)
+        self.assertIn('has no update choice', err)
+
+    def test_a_reply_that_is_not_a_32_character_token_is_refused_without_printing_it(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        body = bytes([2]) + b'on' + bytes([9]) + b'Not-Token'
+        odd = improv_serial.frame(improv_serial.TYPE_RPC_RESULT, bytes([0xE1, len(body)]) + body)
+        self.board([self.ready(), (command('set_updates_on'), b'\n' + odd + b'\n')])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, out), (1, ''))
+        self.assertNotIn('Not-Token', err)
+        self.assertFalse(path.exists())
+
     def test_line_noise_that_draws_an_error_does_not_end_a_state_request(self):
         # The board answers a damaged first request with an error and the repeat with its state.
         self.board([(None, on_the_wire('error_invalid_rpc')),
@@ -319,6 +458,12 @@ class CommandLineTests(unittest.TestCase):
     def test_credentials_cannot_be_given_as_arguments(self):
         for argv in (['provision', '--ssid', 'net'], ['provision', '--password', 'p'], ['provision', 'net', 'pass'],
                      ['unknown']):
+            self.assertEqual(self.run_main(*argv)[0], 2, argv)
+
+    def test_the_updates_command_needs_one_action_and_on_needs_a_token_file(self):
+        for argv in (['updates'], ['updates', 'maybe'], ['updates', 'on'], ['updates', 'on', '--token', 'abc'],
+                     ['updates', 'off', '--token-file', '/tmp/x'], ['updates', 'show', '--force'], ['state', 'show'],
+                     ['provision', 'on']):
             self.assertEqual(self.run_main(*argv)[0], 2, argv)
 
     def test_help_says_that_opening_the_port_resets_the_board(self):

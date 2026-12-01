@@ -1,25 +1,36 @@
 <!doctype html>
 <!-- ABOUTME: The board's system page served at /system: health, firmware and slots, memory, capture, listeners, network and stacks. -->
-<!-- ABOUTME: Reads /api/health, /api/metrics, /api/ota and /api/input every five seconds through the shared page script; only safe mode's Resume changes state. -->
+<!-- ABOUTME: Reads /api/health, /api/metrics, /api/ota and /api/input every five seconds through the shared page script; only safe mode's Resume changes state. The update choice is shown here and changed over USB. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>System · esp-shazam</title>
+<title>System · Linecast</title>
 <link rel="icon" href="data:,">
+<!-- The display face is optional: loaded without blocking, so the page draws at once on a network with no internet. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&amp;display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
+<header class="bar"><div>
+  <span class="name">Linecast</span>
+  <a href="/">Playback</a>
+  <a href="/settings">Settings</a>
+  <a href="/system" aria-current="page">System</a>
+</div></header>
 <main>
-  <nav><a href="/">Playback</a> · <a href="/settings">Settings</a></nav>
-  <h1>System</h1>
-  <p class="muted" id="system-status" role="status">connecting…</p>
+  <h1 class="vh">System</h1>
+  <section class="sign small" id="system-sign" aria-label="Board state">
+    <div class="sign-word" id="system-sign-word">Connecting</div>
+    <p id="system-status" role="status">connecting…</p>
+  </section>
   <section id="system-safe" aria-labelledby="system-safe-heading" hidden>
-    <h2 id="system-safe-heading">Safe mode</h2>
+    <h2 id="system-safe-heading">What happened</h2>
     <p id="system-safe-reason"></p>
     <p><button id="system-resume" type="button">Resume normal operation</button> <span class="muted" id="system-resume-status" role="status"></span></p>
   </section>
+  <div class="cols">
   <section aria-labelledby="system-health-heading">
     <h2 id="system-health-heading">Health</h2>
     <dl class="facts">
@@ -70,6 +81,7 @@
       <dt>Wi-Fi</dt><dd id="system-network"></dd>
     </dl>
   </section>
+  </div>
   <p class="muted">Raw: <a href="/api/health">/api/health</a> · <a href="/api/metrics">/api/metrics</a> · <a href="/api/ota">/api/ota</a> · <a href="/api/input">/api/input</a> · <a href="/api/state">/api/state</a></p>
 </main>
 </body>

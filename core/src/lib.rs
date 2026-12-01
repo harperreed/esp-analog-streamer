@@ -9,6 +9,7 @@ pub mod decimate;
 pub mod encoder_health;
 pub mod flac;
 pub mod flac_ring;
+pub mod hex_text;
 pub mod improv;
 pub mod improv_transport;
 pub mod input_gain;
@@ -26,6 +27,7 @@ pub mod fingerprinting {
     pub mod user_agent;
 }
 pub mod network_lifecycle;
+pub mod ota_auth;
 pub mod ota_image;
 pub mod policy;
 pub mod provisioning;

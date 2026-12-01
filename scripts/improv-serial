@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ABOUTME: Reads an esp-shazam board's setup state over USB, or gives it Wi-Fi settings (Improv Serial).
-# ABOUTME: Usage: scripts/improv-serial {state|info|scan|provision} [--port DEVICE] [--credentials-file PATH]; --help has the rest.
+# ABOUTME: Reads an esp-shazam board's setup state over USB, gives it Wi-Fi settings, or sets its update choice (Improv Serial).
+# ABOUTME: Usage: scripts/improv-serial {state|info|scan|provision|updates show|updates on --token-file PATH|updates off} [--port DEVICE]; --help has the rest.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 exec uv run --quiet --project "$repo" --locked python3 "$repo/scripts/improv_serial.py" "$@"

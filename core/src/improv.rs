@@ -8,6 +8,16 @@
 //! The reference client writes a newline after each frame and resynchronizes on newlines, but the
 //! newline is not part of a frame. [`encode`] returns the frame alone; line framing belongs to
 //! the transport. The decoder skips anything between frames, newlines and log text included.
+//!
+//! # Two commands of our own
+//!
+//! The standard numbers its RPC commands upward from `0x01`; the reference SDKs define `0x01` to
+//! `0x07` (improv-wifi sdk-cpp `improv.h`, sdk-serial-js `const.ts`). sdk-cpp also keeps `0x00`
+//! and `0xFF` for "unknown" and "bad checksum", and the error codes use `0xFE` and `0xFF`. This
+//! firmware adds [`Rpc::UpdateSetting`] at `0xE0` and [`Rpc::SetUpdates`] at `0xE1`: far above
+//! the numbers the standard is growing into and below the values it uses as markers. A standard
+//! client never sends them, so it sees no difference. A device that does not know them answers
+//! "unknown RPC command", as this one does for the standard commands it leaves out.
 
 use std::fmt;
 
@@ -58,6 +68,12 @@ pub enum Rpc {
     CurrentState = 0x02,
     DeviceInfo = 0x03,
     Scan = 0x04,
+    /// Not in the standard: read whether the board accepts over-the-air updates. No data. The
+    /// result is one string, `undecided`, `off` or `on`.
+    UpdateSetting = 0xE0,
+    /// Not in the standard: turn over-the-air updates off (one data byte, `0x00`) or on (`0x01`).
+    /// The result is `off`, or `on` and then the board's new update token.
+    SetUpdates = 0xE1,
 }
 
 /// One decoded RPC command.
@@ -71,6 +87,10 @@ pub enum Command {
     RequestCurrentState,
     RequestDeviceInfo,
     RequestScan,
+    RequestUpdateSetting,
+    SetUpdates {
+        on: bool,
+    },
     /// A well-formed command this firmware does not implement, with its id.
     Unknown(u8),
 }
@@ -88,6 +108,8 @@ impl fmt::Debug for Command {
             Command::RequestCurrentState => write!(f, "RequestCurrentState"),
             Command::RequestDeviceInfo => write!(f, "RequestDeviceInfo"),
             Command::RequestScan => write!(f, "RequestScan"),
+            Command::RequestUpdateSetting => write!(f, "RequestUpdateSetting"),
+            Command::SetUpdates { on } => write!(f, "SetUpdates {{ on: {on} }}"),
             Command::Unknown(id) => write!(f, "Unknown({id})"),
         }
     }
@@ -229,6 +251,12 @@ fn parse_rpc(payload: &[u8]) -> Result<Command, DecodeError> {
         0x02 => no_data(Command::RequestCurrentState),
         0x03 => no_data(Command::RequestDeviceInfo),
         0x04 => no_data(Command::RequestScan),
+        0xE0 => no_data(Command::RequestUpdateSetting),
+        0xE1 => match data {
+            [0x00] => Ok(Command::SetUpdates { on: false }),
+            [0x01] => Ok(Command::SetUpdates { on: true }),
+            _ => Err(DecodeError::InvalidRpc),
+        },
         id => Ok(Command::Unknown(id)),
     }
 }
@@ -241,7 +269,7 @@ fn take_field(bytes: &[u8]) -> Result<(&[u8], &[u8]), DecodeError> {
 }
 
 /// One device-to-client packet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Response {
     CurrentState(State),
     ErrorState(ErrorCode),
@@ -250,6 +278,30 @@ pub enum Response {
         command: Rpc,
         strings: Vec<String>,
     },
+}
+
+// Written by hand so that no log line or assertion message can print an update token: the
+// result of `Rpc::SetUpdates` carries one.
+impl fmt::Debug for Response {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Response::CurrentState(state) => write!(f, "CurrentState({state:?})"),
+            Response::ErrorState(code) => write!(f, "ErrorState({code:?})"),
+            Response::RpcResult {
+                command: Rpc::SetUpdates,
+                ..
+            } => write!(
+                f,
+                "RpcResult {{ command: SetUpdates, strings: <redacted> }}"
+            ),
+            Response::RpcResult { command, strings } => {
+                write!(
+                    f,
+                    "RpcResult {{ command: {command:?}, strings: {strings:?} }}"
+                )
+            }
+        }
+    }
 }
 
 /// The response does not fit the one-byte payload length. It carries none of the response.

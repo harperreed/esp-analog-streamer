@@ -61,7 +61,7 @@ The board captures LINE IN at 48 kHz, 24-bit stereo and streams it on port 8000.
 - `http://<board>:8000/stream.flac`: 48 kHz, 16-bit stereo FLAC. The encoder discards the lowest eight capture bits, then losslessly encodes those 16-bit samples. Compression depends on the input; no music bitrate is guaranteed.
 - `http://<board>:8000/stream.wav`: the original 48 kHz, 24-bit stereo PCM, 2.304 Mbit/s before headers, for debugging and for players without FLAC.
 
-`<board>` is the board's IP address or its `esp-shazam-<station MAC>.local` name. On the Mac, a `.local` name takes 5 s to look up (`gotchas.md`), so the IP is quicker.
+`<board>` is the board's IP address or its `linecast-<station MAC>.local` name. On the Mac, a `.local` name takes 5 s to look up (`gotchas.md`), so the IP is quicker.
 
 Historical results: players tried on the previous **24-bit FLAC** output from the Mac on 2026-10-04. These do not validate the current 16-bit output:
 

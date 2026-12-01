@@ -266,12 +266,15 @@ test('the status line reports audio from the meter and hides history while recog
   const state = { state: 'quiet', shazam_enabled: false, level_dbfs: -23.4, audio_present: true, rate_limited_until: null, now: null, history: [] };
   p.sandbox.fetch = async () => ({ json: async () => state });
   await p.sandbox.refresh();
-  assert.equal(p.get('status').textContent, 'audio playing · recognition off · -23.4 dBFS');
+  assert.equal(p.get('status').textContent, 'Song recognition is off.');
+  assert.equal(p.get('sign-word').textContent, 'On air');
+  assert.equal(p.get('sign-level').textContent, '\u221223.4');
   assert.equal(p.get('history-section').hidden, true);
   assert.equal(p.get('idle').hidden, true);
   state.audio_present = false; state.level_dbfs = -75; state.shazam_enabled = true;
   await p.sandbox.refresh();
-  assert.equal(p.get('status').textContent, 'quiet · quiet · -75.0 dBFS');
+  assert.equal(p.get('status').textContent, 'Song recognition: quiet');
+  assert.equal(p.get('sign-word').textContent, 'Standing by');
   assert.equal(p.get('history-section').hidden, false);
 });
 
@@ -288,12 +291,12 @@ test('the system page renders firmware, slots, memory, capture, listeners and ne
     last_listener_departure: { listener_stack_free_bytes: 1964, stats: { elapsed_us: 569617, frames_sent: 52, skips: 0 } },
     network: { generation: 2, connected: true, disconnects: 0 },
   };
-  const ota = { running: 'ota_1', boot: 'ota_1', running_state: 'pending_verify', validated: false, enabled: true, update_slot: 'ota_0', update_slot_bytes: 2031616 };
+  const ota = { running: 'ota_1', boot: 'ota_1', running_state: 'pending_verify', validated: false, enabled: true, setting: 'on', update_slot: 'ota_0', update_slot_bytes: 2031616 };
   p.sandbox.renderSystem(metrics, ota, { gain_db: 24, max_db: 24, step_db: 3 });
   assert.equal(p.get('system-image').textContent, '9f0c4899a33fa045…');
   assert.equal(p.get('system-uptime').textContent, '1 h 2 min');
   assert.match(p.get('system-slot').textContent, /^ota_1 \(pending verify\); next update goes to ota_0, 1984\.0 KB$/);
-  assert.match(p.get('system-ota').textContent, /^enabled/);
+  assert.match(p.get('system-ota').textContent, /^on: /);
   assert.equal(p.get('system-gain').textContent, '24 dB (0 to 24 in 3 dB steps)');
   assert.equal(p.get('system-format').textContent, 'MP3, recognition off');
   assert.equal(p.get('system-internal').textContent, '23.7 KB free, largest block 22.0 KB, window low 19.5 KB');
@@ -372,6 +375,39 @@ test('Resume posts the action once and reports the restart or the refusal', asyn
   await refused.sandbox.sendResume();
   assert.equal(refused.get('system-resume-status').textContent, 'Invalid health action');
   assert.equal(refused.get('system-resume').disabled, false);
+});
+
+test('the system page says whether updates are on, off or not chosen, that USB changes it, and never a token', () => {
+  const slot = { running: 'ota_0', boot: 'ota_0', running_state: 'valid', validated: true, update_slot: 'ota_1', update_slot_bytes: 2031616 };
+  const shown = (ota) => {
+    const p = page('system');
+    p.sandbox.renderSystem({}, ota, null);
+    return p.get('system-ota').textContent;
+  };
+  const on = shown({ ...slot, enabled: true, setting: 'on' });
+  const off = shown({ ...slot, enabled: false, setting: 'off' });
+  const undecided = shown({ ...slot, enabled: false, setting: 'undecided' });
+  assert.match(on, /^on: /);
+  assert.match(off, /^off: /);
+  assert.match(undecided, /^not chosen yet: /);
+  for (const text of [on, off, undecided]) {
+    assert.match(text, /over USB/);
+    assert.match(text, /scripts\/improv-serial updates (on|off)/);
+    assert.doesNotMatch(text, /cfg\.toml|firmware build|build file/);
+  }
+  // Updates on but nowhere to write: say so instead of promising an update.
+  assert.match(shown({ ...slot, enabled: false, setting: 'on' }), /^on, but this board has no second slot/);
+  assert.equal(shown(null), '?');
+  // The page shows the setting's word only. Whatever else the answer holds is not rendered.
+  const leaked = shown({ ...slot, enabled: true, setting: 'on', token: '00112233445566778899aabbccddeeff' });
+  assert.doesNotMatch(leaked, /00112233/);
+  // An answer without a known setting is shown as unknown, not as a guess.
+  assert.equal(shown({ ...slot, enabled: true }), '?');
+  assert.equal(shown({ ...slot, enabled: true, setting: 'toString' }), '?');
+  // Browsers older than Object.hasOwn must still render the page.
+  assert.doesNotMatch(fs.readFileSync('firmware/src/app.js', 'utf8'), /Object\.hasOwn\(/);
+  const html = fs.readFileSync('firmware/src/system.html', 'utf8');
+  assert.doesNotMatch(html + fs.readFileSync('firmware/src/app.js', 'utf8'), /in this firmware build|with the token\)/);
 });
 
 test('the system page refresh works in safe mode, where only health and updates answer', async () => {

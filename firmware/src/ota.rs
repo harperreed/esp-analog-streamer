@@ -1,4 +1,4 @@
-// ABOUTME: Over-the-air updates: streams an uploaded app image into the other slot behind a shared token, restarts
+// ABOUTME: Over-the-air updates: streams an uploaded app image into the other slot behind the board's update token, restarts
 // ABOUTME: into it, and marks a freshly booted image valid once it is healthy so the bootloader can roll back otherwise.
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
@@ -9,6 +9,7 @@ use esp_idf_svc::ota::{EspOta, SlotState};
 use esp_idf_svc::sys;
 use esp_shazam_core::appliance_health::Reason;
 use esp_shazam_core::network_lifecycle::Network;
+use esp_shazam_core::ota_auth::{self, Status as UpdateSetting};
 use esp_shazam_core::ota_image::{self, AppDescription, ImageError, HEAD_BYTES};
 
 use crate::threads::ThreadSpec;
@@ -40,6 +41,7 @@ pub enum Refusal {
     Token,
     Image(ImageError),
     Busy,
+    /// Updates are off on this board, or nobody has chosen yet.
     Disabled,
     Length,
     /// The running image has not marked itself valid yet; `esp_ota_begin` refuses the update slot until it does.
@@ -52,7 +54,10 @@ pub struct Status {
     pub boot: String,
     pub running_state: &'static str,
     pub validated: bool,
+    /// Updates are on and there is a slot to write. The pusher and older pages read this.
     pub enabled: bool,
+    /// The person's choice: `undecided`, `off` or `on`. Never the token.
+    pub setting: &'static str,
     pub update_slot: String,
     pub update_slot_bytes: usize,
 }
@@ -109,7 +114,8 @@ fn open(slot: &mut Option<EspOta>) -> Result<&mut EspOta> {
 }
 
 /// `None` while an upload holds the handle; an httpd handler must never wait on it.
-pub fn status(token_configured: bool) -> Result<Option<Status>> {
+pub fn status() -> Result<Option<Status>> {
+    let setting = crate::ota_auth::status();
     let Some(mut guard) = try_claim()? else {
         return Ok(None);
     };
@@ -123,7 +129,8 @@ pub fn status(token_configured: bool) -> Result<Option<Status>> {
         running_state: state_name(&running.state),
         // otadata is the one authority: the field stays so the page and the pusher keep their contract.
         validated: matches!(running.state, SlotState::Valid),
-        enabled: token_configured && update.label != running.label,
+        enabled: setting == UpdateSetting::On && update.label != running.label,
+        setting: setting.as_str(),
         update_slot_bytes: slot_bytes(&update.label),
         update_slot: update.label.to_string(),
     }))
@@ -192,18 +199,17 @@ pub fn mark_valid_when_healthy(network: Network) {
 }
 
 /// Streams `declared` bytes from `read` into the update slot. The token and the image head are judged before a
-/// byte is written; a failure after that abandons the slot and leaves the running image untouched.
+/// byte is written; a failure after that abandons the slot and leaves the running image untouched. The token is
+/// judged once, here: turning updates off over USB does not stop an upload that has already begun.
 pub fn upload(
-    configured_token: &str,
     offered_token: Option<&str>,
     declared: Option<usize>,
     mut read: impl FnMut(&mut [u8]) -> std::io::Result<usize>,
 ) -> Result<Result<AppDescription, Refusal>> {
-    if configured_token.is_empty() {
-        return Ok(Err(Refusal::Disabled));
-    }
-    if !ota_image::token_matches(configured_token, offered_token.unwrap_or("")) {
-        return Ok(Err(Refusal::Token));
+    match crate::ota_auth::authorize(offered_token) {
+        Ok(()) => {}
+        Err(ota_auth::Refusal::NotOn) => return Ok(Err(Refusal::Disabled)),
+        Err(ota_auth::Refusal::WrongToken) => return Ok(Err(Refusal::Token)),
     }
     let Some(declared) = declared else {
         return Ok(Err(Refusal::Length));
