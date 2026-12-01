@@ -15,7 +15,7 @@ Confirmed by Doctor Biz on 2026-11-30.
 
 ## Product Purpose
 
-A2STREAM is a small board that takes an analog source on its 3.5 mm LINE IN (a turntable, a tape deck, a phone) and puts it on the network. It streams the audio as FLAC or MP3 to any player that takes a URL, plays it on a Sonos speaker, and names the song with Shazam. Success is a record that plays in another room without anyone thinking about the board.
+Linecast is a small board that takes an analog source on its 3.5 mm LINE IN (a turntable, a tape deck, a phone) and puts it on the network. It streams the audio as FLAC or MP3 to any player that takes a URL, plays it on a Sonos speaker, and names the song with Shazam. Success is a record that plays in another room without anyone thinking about the board.
 
 ## Positioning
 
@@ -23,7 +23,7 @@ The whole product is one board the size of a playing card. There is no app, no a
 
 ## Operating Context
 
-- The page is served by the ESP32 itself, over plain HTTP on the local network, at the board's address or at `esp-shazam-<MAC>.local`.
+- The page is served by the ESP32 itself, over plain HTTP on the local network, at the board's address or at `linecast-<MAC>.local`.
 - Three pages exist: Playback (`/`), Settings (`/settings`) and System (`/system`).
 - The board has one HTTP worker and little RAM. Pages poll JSON endpoints (`/api/state`, `/api/sonos`, `/api/health`, `/api/ota`).
 - Wi-Fi and the update choice are set over USB, not on the page.
@@ -41,7 +41,7 @@ The whole product is one board the size of a playing card. There is no app, no a
 
 ## Brand Commitments
 
-- The product name on the page is **A2STREAM** (Doctor Biz, 2026-11-30). The repository, the mDNS name and the firmware identity still say `esp-shazam`; changing those is not decided.
+- The product name is **Linecast** (Doctor Biz, 2026-11-30): on the pages, in the board's network name (`linecast-<MAC>.local`), in what it reports over USB and in the stream's name. The repository, the crates and the firmware file are still called `esp-shazam`; renaming those is not decided.
 - No logo or other brand asset exists.
 
 ## Evidence on Hand

@@ -1,5 +1,5 @@
 ---
-name: A2STREAM
+name: Linecast
 description: Board-served pages for an analog-to-network audio streamer, styled as broadcast studio door signage.
 colors:
   green: "#1e4b3a"
@@ -152,7 +152,7 @@ components:
     padding: "1.1rem 0 0.85rem"
 ---
 
-# Design System: A2STREAM
+# Design System: Linecast
 
 ## Overview
 

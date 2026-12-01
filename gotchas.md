@@ -1597,6 +1597,6 @@ Read from source and built; no board has run it (`docs/usb-setup.md`).
   `CONFIG.ota_token` anywhere else, and do not add an HTTP route that changes the setting or
   returns the token. A raw UART capture of `updates on` holds the new token: the reply shares
   the wire with the log. `scripts/ota-push` lost `--token`; use `--token-file`.
-- **`esp-shazam.local` is gone.** The name is `esp-shazam-<station MAC>`. Scripts that default
+- **`esp-shazam.local` is gone.** The product is Linecast (2026-11-30) and the name is `linecast-<station MAC>`; boards updated from earlier firmware change name on that update. The repository, crates and ELF keep `esp-shazam`. Scripts that default
   to the old name need HOST. A USB scan takes the radio off its channel for about 2.4 s, and a
   browser setup dialog scans every few seconds: expect stream gaps while one is open.

@@ -179,7 +179,7 @@ class Client:
             elif packet_type == TYPE_RPC_RESULT and data[:1] == bytes([RPC_CURRENT_STATE]) and state == STATE_PROVISIONED:
                 urls = strings(data[2:])
                 return 'provisioned', urls[0] if urls else None
-        raise Failure('no Improv Serial answer; is this the esp-shazam firmware, and has the board finished booting?')
+        raise Failure('no Improv Serial answer; is this the Linecast firmware, and has the board finished booting?')
 
     def info(self, wait_s):
         for packet_type, data in self.ask(rpc(RPC_DEVICE_INFO), wait_s, repeat=True):
@@ -323,7 +323,7 @@ def credentials(path, environment, warn):
 def arguments(argv):
     parser = argparse.ArgumentParser(
         prog='scripts/improv-serial', allow_abbrev=False,
-        description='Talk Improv Serial to an esp-shazam board over USB: read its setup state, give it Wi-Fi settings, '
+        description='Talk Improv Serial to a Linecast board over USB: read its setup state, give it Wi-Fi settings, '
                     'or choose whether it accepts over-the-air updates.',
         epilog='Opening the port resets this board (its USB bridge pulses the reset line), so every command waits for '
                'the boot first. The reset also stops playback: do not use this during an audio test. '

@@ -293,7 +293,7 @@ const REAPER_THREAD: ThreadSpec = ThreadSpec {
 };
 
 /// Listens on port 8000 with two admission workers, and advertises the stream over mDNS as
-/// "esp-shazam stream", next to the page's "esp-shazam".
+/// "Linecast stream", next to the page's "Linecast".
 pub fn start(ring: SharedStreamRing, mdns: &mut EspMdns, network: Network) -> Result<()> {
     let listener = Arc::new(Mutex::new(
         crate::stream_admission::GenerationListener::new(SocketAddr::from(([0, 0, 0, 0], PORT))),
@@ -387,7 +387,7 @@ pub fn start(ring: SharedStreamRing, mdns: &mut EspMdns, network: Network) -> Re
     ADMISSION_READY.store(true, Ordering::Release);
     // The stream works without the advertisement, so a failure is only logged.
     if let Err(e) = mdns.add_service(
-        Some("esp-shazam stream"),
+        Some("Linecast stream"),
         "_http",
         "_tcp",
         PORT,

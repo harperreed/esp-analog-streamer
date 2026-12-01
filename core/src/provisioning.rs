@@ -37,7 +37,7 @@ pub const TRIAL_GIVE_UP_MS: u64 = 20_000;
 
 /// The board's name on the network: unique per board, so two boards never claim one mDNS name.
 pub fn hostname(station_mac: &[u8; 6]) -> String {
-    let mut name = String::from("esp-shazam-");
+    let mut name = String::from("linecast-");
     for byte in station_mac {
         name.push_str(&format!("{byte:02x}"));
     }

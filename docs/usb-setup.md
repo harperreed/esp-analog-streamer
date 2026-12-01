@@ -128,8 +128,8 @@ them and sees no change. `core/src/improv.rs` gives the byte layouts.
 
 ## The board's name
 
-Each board is `esp-shazam-<its station MAC address in lowercase hex>`, for example
-`esp-shazam-a1b2c3d4e5f6.local`. `scripts/improv-serial info` prints the name. The setup reply
+Each board is `linecast-<its station MAC address in lowercase hex>`, for example
+`linecast-a1b2c3d4e5f6.local`. `scripts/improv-serial info` prints the name. The setup reply
 carries the address as a plain IP URL, so setup does not depend on mDNS.
 
 `esp-shazam.local` no longer exists. Scripts that default to it need the board's address or

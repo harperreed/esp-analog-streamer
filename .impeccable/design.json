@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-12-01T03:41:43Z",
-  "title": "Design System: A2STREAM",
+  "title": "Design System: Linecast",
   "extensions": {
     "colorMeta": {
       "green": {
@@ -432,7 +432,7 @@
       "kind": "nav",
       "refersTo": "bar",
       "description": "The same ink bar on every page: the product name, then the three pages.",
-      "html": "<header class=\"ds-bar\"><div><span class=\"ds-bar-name\">A2STREAM</span><a href=\"#\" aria-current=\"page\">Playback</a><a href=\"#\">Settings</a><a href=\"#\">System</a></div></header>",
+      "html": "<header class=\"ds-bar\"><div><span class=\"ds-bar-name\">Linecast</span><a href=\"#\" aria-current=\"page\">Playback</a><a href=\"#\">Settings</a><a href=\"#\">System</a></div></header>",
       "css": ".ds-bar { background: #16201b; color: #fbfbf6; } .ds-bar div { padding: 0 1rem; display: flex; align-items: stretch; gap: 1.25rem; } .ds-bar-name { font: 700 1.5rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .06em; padding: .9rem 0; margin-right: auto; } .ds-bar a { color: inherit; font: 600 1.05rem/1 var(--display, 'Barlow Condensed', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif); letter-spacing: .08em; text-transform: uppercase; text-decoration: none; padding: 1.1rem 0 .85rem; border-bottom: 4px solid transparent; } .ds-bar a:hover { border-color: #fbfbf680; } .ds-bar a[aria-current] { border-color: #fbfbf6; } .ds-bar a:focus-visible { outline: 3px solid #fbfbf6; outline-offset: 2px; }"
     },
     {

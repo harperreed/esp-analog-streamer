@@ -72,7 +72,7 @@ const RETRY_MS: u64 = 5_000;
 const TRIAL_SETTLE_MS: u64 = 500;
 
 /// What the Improv "device information" reply names.
-const FIRMWARE_NAME: &str = "esp-shazam";
+const FIRMWARE_NAME: &str = "Linecast";
 const CHIP_FAMILY: &str = "ESP32";
 
 fn carry(credentials: &Credentials) {
@@ -127,7 +127,7 @@ pub struct Service {
 pub struct ConfiguredNetwork {
     /// Applied with the stored credentials; connected unless the network is out of reach.
     pub station: WifiStation,
-    /// `esp-shazam-` and the station's hardware address.
+    /// `linecast-` and the station's hardware address.
     pub hostname: String,
     pub service: Service,
 }

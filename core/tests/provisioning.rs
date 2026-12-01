@@ -854,9 +854,9 @@ fn a_trial_abandoned_by_its_client_times_out_and_setup_stays_available() {
 fn the_hostname_is_the_product_name_and_the_station_address_in_lowercase_hex() {
     assert_eq!(
         hostname(&[0xA1, 0xB2, 0xC3, 0x0D, 0x0E, 0xF6]),
-        "esp-shazam-a1b2c30d0ef6"
+        "linecast-a1b2c30d0ef6"
     );
-    assert_eq!(hostname(&[0; 6]), "esp-shazam-000000000000");
+    assert_eq!(hostname(&[0; 6]), "linecast-000000000000");
     // One DNS label, and short enough for a DHCP host name.
     assert!(hostname(&[0xFF; 6]).len() <= 32);
 }

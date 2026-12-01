@@ -21,10 +21,10 @@ OWN-WORLD: Flat enamel sign plates on a painted wall. Wall #ECEDE6 (dark #111714
 
 STORY: The visitor sees at once whether audio is arriving, follows the path line in, stream, Sonos to find where it stops, presses Play or opens the stream, and then reads the song.
 
-FIRST VIEWPORT: Ink bar with A2STREAM and three tabs. Full-width sign plate: STANDING BY in green, ON AIR in red, NO ANSWER in amber; the level in dBFS at the right (under the word on a phone); a two-minute level line with the quiet threshold dashed; the status sentence. Under it one strip of three stages with lamps. Then Play on Sonos, with Play as the one filled button.
+FIRST VIEWPORT: Ink bar with Linecast and three tabs. Full-width sign plate: STANDING BY in green, ON AIR in red, NO ANSWER in amber; the level in dBFS at the right (under the word on a phone); a two-minute level line with the quiet threshold dashed; the status sentence. Under it one strip of three stages with lamps. Then Play on Sonos, with Play as the one filled button.
 
 FORM: Broadcast studio signage, candidate 7 of 7 on the grounded list. Signature move: the sign plate. Motion: the plate and lamps change colour over 0.6 s ease-out; nothing else moves. seed:6af7d13fe793c9c6
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
-Unresolved: whether the board's network name and USB identity also become A2STREAM.
+Unresolved: whether the board's network name and USB identity also become Linecast.

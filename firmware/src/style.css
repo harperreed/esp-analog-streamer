@@ -24,7 +24,7 @@ a:hover { text-decoration-thickness: 2px; }
 /* The bar is the same on every page: the name, then the three pages. */
 .bar { background: #16201b; color: #fbfbf6; }
 .bar div { max-width: 60rem; margin: 0 auto; padding: 0 1rem; display: flex; align-items: stretch; gap: 1.25rem; }
-.name { font: 700 1.5rem/1 var(--display); letter-spacing: .06em; padding: .9rem 0; margin-right: auto; }
+.name { font: 700 1.5rem/1 var(--display); letter-spacing: .06em; text-transform: uppercase; padding: .9rem 0; margin-right: auto; }
 .bar a { font: 600 1.05rem/1 var(--display); letter-spacing: .08em; text-transform: uppercase; text-decoration: none; padding: 1.1rem 0 .85rem; border-bottom: 4px solid transparent; }
 .bar a:hover { border-color: #fbfbf680; }
 .bar a[aria-current] { border-color: #fbfbf6; }
