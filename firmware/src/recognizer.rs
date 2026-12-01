@@ -146,7 +146,11 @@ fn ask_shazam(window: &[i16], snapshot_ms: u128) -> Outcome {
 
 fn fingerprint_and_ask(window: &[i16], snapshot_ms: u128) -> Outcome {
     let started = Instant::now();
+    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let trace = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3;
+    if trace { spike::arm(); }
     let signature = SignatureGenerator::make_signature_from_buffer(window);
+    if trace { spike::report("fingerprint"); }
     let uri = match signature.encode_to_uri() {
         Ok(uri) => uri,
         Err(e) => {
@@ -171,7 +175,9 @@ fn fingerprint_and_ask(window: &[i16], snapshot_ms: u128) -> Outcome {
     // The request holds its own copy of the URI; the peak lists and the URI are done.
     drop(signature);
     drop(uri);
+    if trace { spike::arm(); }
     let answer = shazam_http::recognize(&request);
+    if trace { spike::report("request"); }
     // The key alone identifies a match; the song's other fields are the "now playing:" line's job.
     let label = match &answer {
         Outcome::Match(song) => format!("Match {{ key: {:?} }}", song.key),
@@ -189,4 +195,71 @@ fn random_bytes() -> [u8; 16] {
     // SAFETY: esp_fill_random writes exactly `len` bytes into the buffer.
     unsafe { sys::esp_fill_random(bytes.as_mut_ptr().cast(), bytes.len()) };
     bytes
+}
+
+// THROWAWAY (spike/lookup-heap-trace): records internal allocations of 256 bytes and up while armed.
+mod spike {
+    use esp_idf_svc::sys;
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
+    pub const SLOTS: usize = 600;
+    pub static ARMED: AtomicBool = AtomicBool::new(false);
+    pub static NEXT: AtomicUsize = AtomicUsize::new(0);
+    pub static NET: AtomicI32 = AtomicI32::new(0);
+    pub static PEAK: AtomicI32 = AtomicI32::new(0);
+    pub static SIZE: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
+    pub static NAME: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
+    pub static NAME2: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
+    pub static NET_AT: [AtomicI32; SLOTS] = [const { AtomicI32::new(0) }; SLOTS];
+
+    #[no_mangle]
+    unsafe extern "C" fn esp_heap_trace_alloc_hook(ptr: *mut core::ffi::c_void, size: usize, _caps: u32) {
+        if !ARMED.load(Relaxed) || ptr.is_null() || sys::esp_ptr_external_ram(ptr.cast()) {
+            return;
+        }
+        let net = NET.fetch_add(size as i32, Relaxed) + size as i32;
+        PEAK.fetch_max(net, Relaxed);
+        if size >= 256 {
+            let slot = NEXT.fetch_add(1, Relaxed);
+            if slot < SLOTS {
+                let name = sys::pcTaskGetName(core::ptr::null_mut()).cast::<u8>();
+                let mut bytes = [0u8; 8];
+                for (i, b) in bytes.iter_mut().enumerate() {
+                    *b = *name.add(i);
+                    if *b == 0 { break; }
+                }
+                SIZE[slot].store(size as u32, Relaxed);
+                NAME[slot].store(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), Relaxed);
+                NAME2[slot].store(u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), Relaxed);
+                NET_AT[slot].store(net, Relaxed);
+            }
+        }
+    }
+
+    #[no_mangle]
+    unsafe extern "C" fn esp_heap_trace_free_hook(ptr: *mut core::ffi::c_void) {
+        if !ARMED.load(Relaxed) || ptr.is_null() || sys::esp_ptr_external_ram(ptr.cast()) {
+            return;
+        }
+        NET.fetch_sub(sys::heap_caps_get_allocated_size(ptr) as i32, Relaxed);
+    }
+
+    pub fn arm() {
+        NEXT.store(0, Relaxed);
+        NET.store(0, Relaxed);
+        PEAK.store(0, Relaxed);
+        ARMED.store(true, Relaxed);
+    }
+
+    pub fn report(phase: &str) {
+        ARMED.store(false, Relaxed);
+        let count = NEXT.load(Relaxed);
+        println!("SPIKE {phase} peak-net {} end-net {} big-allocs {count}", PEAK.load(Relaxed), NET.load(Relaxed));
+        for slot in 0..count.min(SLOTS) {
+            let mut name = [0u8; 8];
+            name[..4].copy_from_slice(&NAME[slot].load(Relaxed).to_le_bytes());
+            name[4..].copy_from_slice(&NAME2[slot].load(Relaxed).to_le_bytes());
+            let text: String = name.iter().take_while(|b| **b != 0).map(|b| *b as char).collect();
+            println!("SP {phase} {slot} {} {text} net {}", SIZE[slot].load(Relaxed), NET_AT[slot].load(Relaxed));
+        }
+    }
 }

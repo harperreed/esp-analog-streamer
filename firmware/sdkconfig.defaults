@@ -18,7 +18,7 @@ CONFIG_ESP32_REV_MIN_3=y
 # RAM explicitly, except the recognizer's (threads.rs, spawn_with_psram_stack).
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_USE_MALLOC=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=8191
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4095
 # The recognizer's stack is in PSRAM. ESP-IDF's pthread layer places it there without this
 # option; the option makes the rest of ESP-IDF expect such a stack. A panic on that thread then
 # moves to an internal stack before the restart turns the cache off
@@ -104,3 +104,6 @@ CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=4
 # Over-the-air updates: a new image stays pending until the app marks it valid (ota::mark_valid_when_healthy);
 # a panic, watchdog or reset before that boots the previous slot.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# THROWAWAY (spike/lookup-heap-trace): record every allocation during a Shazam request.
+CONFIG_HEAP_USE_HOOKS=y
