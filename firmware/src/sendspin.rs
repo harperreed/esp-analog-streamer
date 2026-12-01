@@ -11,8 +11,8 @@
 //! # Memory
 //!
 //! - The thread's stack: 8 KiB of internal RAM, like every stack here. It runs X25519 through
-//!   mbedTLS and serde_json on messages bounded to 4 KiB and 16 levels.
-//! - Receive buffer, 4,110 bytes, and send buffer, 16,434 bytes (one FLAC frame, its chunk
+//!   mbedTLS and the crate's JSON reader on messages bounded to 4 KiB and 8 levels.
+//! - Receive buffer, 4,241 bytes, and send buffer, 16,434 bytes (one FLAC frame, its chunk
 //!   header, the tag and the WebSocket header): one PSRAM allocation, made explicitly when the
 //!   thread starts and freed when it exits.
 //! - The session, its pending actions and mbedTLS's bignums during a handshake: small
@@ -55,7 +55,7 @@ use esp_shazam_sendspin::pairing::{Store, MAX_TEXT_BYTES};
 use esp_shazam_sendspin::session::{Action, Event, Phase, Session, Status};
 use esp_shazam_sendspin::settings::{self, Change, State, View};
 use esp_shazam_sendspin::ws::{self, frame_header, Incoming, Opcode, Receiver};
-use esp_shazam_sendspin::{chunk, MAX_INBOUND_MESSAGE_BYTES, PATH, PORT};
+use esp_shazam_sendspin::{chunk, PATH, PORT, RECEIVE_BUFFER_BYTES};
 
 use crate::device_metrics::{Sendspin as Metrics, SendspinEnd, SendspinState, CACHE};
 use crate::psram::PsramBytes;
@@ -80,13 +80,15 @@ const THREAD: ThreadSpec = ThreadSpec {
 
 /// One WebSocket frame header ahead of the sealed chunk, so both go out in one write.
 const HEADER_ROOM: usize = 10;
-const RECEIVE_BYTES: usize = MAX_INBOUND_MESSAGE_BYTES + 14;
+const RECEIVE_BYTES: usize = RECEIVE_BUFFER_BYTES;
 const SEND_BYTES: usize = HEADER_ROOM + chunk::HEADER_LEN + flac::MAX_FRAME_BYTES + 16;
 /// A server gets this long to send its upgrade request, which may be this large.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_HEAD_BYTES: usize = 1024;
-/// A write that makes no progress for this long ends the session: the server is gone or stalled.
+/// A message not fully written within this long ends the session: the server is gone or stalled.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+/// One `write` call waits this long, so the deadline above is checked between calls.
+const WRITE_WAIT: Duration = Duration::from_secs(1);
 /// How long one turn waits for the server's bytes. Short while streaming: a frame comes every 85 ms.
 const STREAM_WAIT: Duration = Duration::from_millis(10);
 const IDLE_WAIT: Duration = Duration::from_millis(50);
@@ -157,14 +159,22 @@ pub fn init(
         }
         Stored::Absent | Stored::Foreign => None,
     };
-    let mac_text = mac.map(|byte| format!("{byte:02x}"));
+    let hex = esp_shazam_core::hex_text::encode(&mac);
+    // messaging.md: "in lowercase colon-separated form (e.g., aa:bb:cc:dd:ee:ff)".
+    let mut mac_address = String::with_capacity(17);
+    for (index, digit) in hex.chars().enumerate() {
+        if index > 0 && index % 2 == 0 {
+            mac_address.push(':');
+        }
+        mac_address.push(digit);
+    }
     let info = HelloInfo {
         // Two boards on one network need telling apart; a server may rename either.
-        name: format!("Linecast {}{}", mac_text[4], mac_text[5]),
+        name: format!("Linecast {}", &hex[8..]),
         product_name: "Linecast".into(),
         manufacturer: "Linecast".into(),
         software_version: env!("CARGO_PKG_VERSION").into(),
-        mac_address: mac_text.join(":"),
+        mac_address,
     };
     let mut shared = shared();
     let enabled = store.as_ref().is_some_and(|store| store.enabled);
@@ -240,7 +250,11 @@ pub fn apply(change: Change) -> Result<String> {
             shared.store = Some(store);
             GENERATION.fetch_add(1, Ordering::Release);
             if enabled {
-                start_thread(&mut shared)?;
+                // The change is stored and in effect. A thread that cannot start shows as
+                // `fault` in the status this returns; it is not "nothing changed".
+                if let Err(error) = start_thread(&mut shared) {
+                    log::error!("sendspin: {error:#}");
+                }
             }
         }
     }
@@ -265,18 +279,23 @@ fn persist(change: impl FnOnce(&mut Store)) {
     }
 }
 
-/// The record when the switch is on. When it is off this also marks the thread as gone, in the
-/// same critical section, so [`apply`] starts a new one if the switch comes back on.
-fn store_while_enabled() -> Option<Store> {
+/// The record when the switch is on.
+fn enabled_store() -> Option<Store> {
+    shared().store.clone().filter(|store| store.enabled)
+}
+
+/// Marks the thread as gone if the switch is still off. Decided and recorded in one critical
+/// section, so [`apply`] either sees a running thread or starts a new one, never neither. The
+/// caller has already withdrawn the service and closed its socket, so a new thread started
+/// right after this cannot be undone by the old one.
+fn leave_if_disabled() -> bool {
     let mut shared = shared();
-    match &shared.store {
-        Some(store) if store.enabled => Some(store.clone()),
-        _ => {
-            shared.running = false;
-            shared.session = None;
-            None
-        }
+    if shared.store.as_ref().is_some_and(|store| store.enabled) {
+        return false;
     }
+    shared.running = false;
+    shared.session = None;
+    true
 }
 
 fn stop_with_fault(what: &'static str) {
@@ -414,13 +433,24 @@ fn run() {
     let mut counters = Counters::default();
     let mut advertised = false;
     let mut next_advertise = Instant::now();
-    log::info!(
-        "sendspin: listening on port {PORT} stack_free={}",
-        stack_free_bytes()
-    );
-    while let Some(store) = store_while_enabled() {
-        // The record just read is current as of this generation or a later one.
+    log::info!("sendspin: listening");
+    loop {
+        // The generation is read before the record, so the record is that generation's or a
+        // later one's: a change that lands in between is seen again inside `serve`.
         let current = GENERATION.load(Ordering::Acquire);
+        let Some(store) = enabled_store() else {
+            if advertised {
+                withdraw();
+                advertised = false;
+            }
+            // Dropping the listener closes its socket.
+            listener = GenerationListener::new(SocketAddr::from(([0, 0, 0, 0], PORT)));
+            CACHE.publish_sendspin(None);
+            if leave_if_disabled() {
+                break;
+            }
+            continue;
+        };
         if !advertised && Instant::now() >= next_advertise {
             advertised = advertise(&context.info.name);
             next_advertise = Instant::now() + ADVERTISE_RETRY;
@@ -428,7 +458,6 @@ fn run() {
         match listener.accept(&context.network) {
             Ok(Some((socket, peer, lease))) => {
                 let mut seen = current;
-                log::info!("sendspin: {peer} connected");
                 let end = serve(
                     socket,
                     lease,
@@ -442,10 +471,11 @@ fn run() {
                     &mut seen,
                 );
                 counters.last_end = Some(end);
+                // The reason is the number of its place in `SendspinEnd`; `/api/metrics` names it.
                 log::info!(
-                    "sendspin: {peer} ended: {end:?} chunks={} skipped={} stack_free={}",
+                    "sendspin: {peer} ended: reason={} chunks={} stack_free={}",
+                    end as u8,
                     counters.chunks,
-                    counters.skipped_frames,
                     stack_free_bytes()
                 );
                 if !crypto.healthy() {
@@ -466,11 +496,27 @@ fn run() {
             }
         }
     }
-    if advertised {
-        withdraw();
-    }
-    CACHE.publish_sendspin(None);
     log::info!("sendspin: off");
+}
+
+/// Writes all of `bytes` within [`SEND_TIMEOUT`]. `write_all` alone has no overall limit: lwIP
+/// returns a partial count when its timeout expires, so a peer that takes a byte now and then
+/// would hold the thread, and with it the session's deadlines and the Settings switch.
+#[inline(never)]
+fn send_all(socket: &mut TcpStream, mut bytes: &[u8]) -> std::io::Result<()> {
+    let deadline = Instant::now() + SEND_TIMEOUT;
+    while !bytes.is_empty() {
+        if Instant::now() >= deadline {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        match socket.write(bytes) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(n) => bytes = &bytes[n..],
+            Err(error) if timed_out(&error) || error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 // Called from many places in `serve`; one copy keeps that function small.
@@ -481,7 +527,7 @@ fn write_frame(socket: &mut TcpStream, opcode: Opcode, payload: &[u8]) -> std::i
     let mut frame = Vec::with_capacity(n + payload.len());
     frame.extend_from_slice(&header[..n]);
     frame.extend_from_slice(payload);
-    socket.write_all(&frame)
+    send_all(socket, &frame)
 }
 
 fn timed_out(error: &std::io::Error) -> bool {
@@ -523,7 +569,7 @@ fn upgrade(
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if filled >= MAX_HEAD_BYTES || remaining.is_zero() {
-            let _ = socket.write_all(ws::refusal(400).as_bytes());
+            let _ = send_all(socket, ws::refusal(400).as_bytes());
             return Err(SendspinEnd::Refused);
         }
         let _ = socket.set_read_timeout(Some(remaining.max(Duration::from_millis(10))));
@@ -535,12 +581,12 @@ fn upgrade(
         }
     };
     match ws::upgrade(crypto, &receive[..head_end], PATH) {
-        Ok(response) => socket
-            .write_all(response.as_bytes())
-            .map_err(|_| SendspinEnd::Send)?,
+        Ok(response) => {
+            send_all(socket, response.as_bytes()).map_err(|_| SendspinEnd::Send)?;
+        }
         Err(error) => {
-            log::warn!("sendspin: upgrade refused: {error:?}");
-            let _ = socket.write_all(ws::refusal(error.status()).as_bytes());
+            log::warn!("sendspin: upgrade refused: HTTP {}", error.status());
+            let _ = send_all(socket, ws::refusal(error.status()).as_bytes());
             return Err(SendspinEnd::Refused);
         }
     }
@@ -647,7 +693,7 @@ fn serve(
     seen: &mut u32,
 ) -> SendspinEnd {
     let _ = socket.set_nodelay(true);
-    let _ = socket.set_write_timeout(Some(SEND_TIMEOUT));
+    let _ = socket.set_write_timeout(Some(WRITE_WAIT));
     let leftover = match upgrade(&mut socket, crypto, receive) {
         Ok(leftover) => leftover,
         Err(end) => {
@@ -753,7 +799,7 @@ fn serve(
         if let Ok(Some((mut other, peer, _))) = listener.accept(&context.network) {
             log::info!("sendspin: {peer} refused: a server is already connected");
             let _ = other.set_write_timeout(Some(Duration::from_millis(500)));
-            let _ = other.write_all(ws::refusal(503).as_bytes());
+            let _ = other.write(ws::refusal(503).as_bytes());
             counters.refused = counters.refused.saturating_add(1);
         }
 
@@ -772,10 +818,7 @@ fn serve(
                         let (header, n) = frame_header(Opcode::Binary, sealed);
                         let start = HEADER_ROOM - n;
                         send[start..HEADER_ROOM].copy_from_slice(&header[..n]);
-                        if socket
-                            .write_all(&send[start..HEADER_ROOM + sealed])
-                            .is_err()
-                        {
+                        if send_all(&mut socket, &send[start..HEADER_ROOM + sealed]).is_err() {
                             return SendspinEnd::Send;
                         }
                         counters.chunks += 1;
@@ -845,8 +888,8 @@ fn serve(
                     return SendspinEnd::Peer;
                 }
                 Ok(None) => break,
-                Err(error) => {
-                    log::warn!("sendspin: WebSocket error: {error:?}");
+                Err(_) => {
+                    log::warn!("sendspin: WebSocket framing error");
                     // RFC 6455 section 7.4.1: 1002, protocol error.
                     let _ = write_frame(&mut socket, Opcode::Close, &1002u16.to_be_bytes());
                     return SendspinEnd::ProtocolError;

@@ -293,16 +293,18 @@ mod device {
             drop(socket);
             Ok(())
         })?;
-        server.fn_handler::<anyhow::Error, _>("/api/sendspin", Method::Get, |request| {
-            json(
-                request,
-                200,
-                &JSON,
-                crate::sendspin::status_json().as_bytes(),
-            )
-        })?;
-        server.fn_handler::<anyhow::Error, _>("/api/sendspin", Method::Post, |mut request| {
+        // One closure for both methods: each closure type costs about 3 KB of handler code,
+        // and this one captures nothing, so it is registered twice.
+        let sendspin = |mut request: Request<&mut EspHttpConnection<'_>>| -> Result<()> {
             use esp_shazam_sendspin::settings;
+            if request.method() == Method::Get {
+                return json(
+                    request,
+                    200,
+                    &JSON,
+                    crate::sendspin::status_json().as_bytes(),
+                );
+            }
             let socket = RequestSocket::of(&mut request)?;
             let body = socket
                 .json_body::<{ settings::MAX_BODY_BYTES }>(&mut request, Duration::from_secs(2));
@@ -321,7 +323,9 @@ mod device {
             json(request, code, &JSON_CLOSE, body.as_bytes())?;
             drop(socket);
             Ok(())
-        })?;
+        };
+        server.fn_handler::<anyhow::Error, _>("/api/sendspin", Method::Get, sendspin)?;
+        server.fn_handler::<anyhow::Error, _>("/api/sendspin", Method::Post, sendspin)?;
         server.fn_handler::<anyhow::Error, _>("/api/sonos", Method::Post, move |mut request| {
             let socket = RequestSocket::of(&mut request)?;
             let body = socket

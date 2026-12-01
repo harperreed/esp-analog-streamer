@@ -110,24 +110,27 @@ fn scalar_multiply(private: &[u8; 32], point: Option<&[u8; 32]>) -> Result<[u8; 
                 scalar.as_ptr(),
                 scalar.len(),
             ))?;
+            // Raw pointers from here on: the base point is a field of the group that the same
+            // call takes mutably, which C allows and two Rust references would not.
+            let group: *mut sys::mbedtls_ecp_group = &mut group;
             let base: *const sys::mbedtls_ecp_point = match point {
                 // For Curve25519 this reads the u-coordinate little-endian and clears its top
                 // bit, as RFC 7748 section 5 prescribes.
                 Some(point) => {
                     ok(sys::mbedtls_ecp_point_read_binary(
-                        &group,
+                        group,
                         &mut peer,
                         point.as_ptr(),
                         point.len(),
                     ))?;
                     &peer
                 }
-                None => &group.G,
+                None => std::ptr::addr_of!((*group).G),
             };
             // Checks the scalar and the point (low-order points are refused), then runs the
             // constant-time Montgomery ladder.
             ok(sys::mbedtls_ecp_mul(
-                &mut group,
+                group,
                 &mut product,
                 &multiplier,
                 base,
@@ -136,7 +139,7 @@ fn scalar_multiply(private: &[u8; 32], point: Option<&[u8; 32]>) -> Result<[u8; 
             ))?;
             let mut written = 0usize;
             ok(sys::mbedtls_ecp_point_write_binary(
-                &group,
+                group,
                 &product,
                 sys::MBEDTLS_ECP_PF_UNCOMPRESSED as c_int,
                 &mut written,
