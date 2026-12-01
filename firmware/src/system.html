@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- ABOUTME: The board's system page served at /system: health, firmware and slots, memory, capture, listeners, network and stacks. -->
-<!-- ABOUTME: Reads /api/health, /api/metrics, /api/ota and /api/input every five seconds through the shared page script; only safe mode's Resume changes state. The update choice is shown here and changed over USB. -->
+<!-- ABOUTME: Reads /api/health, /api/metrics, /api/ota, /api/input and /api/sendspin every five seconds through the shared page script; only safe mode's Resume changes state. The update choice is shown here and changed over USB. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -81,8 +81,16 @@
       <dt>Wi-Fi</dt><dd id="system-network"></dd>
     </dl>
   </section>
+  <section aria-labelledby="system-sendspin-heading">
+    <h2 id="system-sendspin-heading">Music Assistant</h2>
+    <dl class="facts">
+      <dt>State</dt><dd id="system-sendspin-state"></dd>
+      <dt>Paired servers</dt><dd id="system-sendspin-paired"></dd>
+      <dt>Session</dt><dd id="system-sendspin-session"></dd>
+    </dl>
+  </section>
   </div>
-  <p class="muted">Raw: <a href="/api/health">/api/health</a> · <a href="/api/metrics">/api/metrics</a> · <a href="/api/ota">/api/ota</a> · <a href="/api/input">/api/input</a> · <a href="/api/state">/api/state</a></p>
+  <p class="muted">Raw: <a href="/api/health">/api/health</a> · <a href="/api/metrics">/api/metrics</a> · <a href="/api/ota">/api/ota</a> · <a href="/api/input">/api/input</a> · <a href="/api/sendspin">/api/sendspin</a> · <a href="/api/state">/api/state</a></p>
 </main>
 </body>
 </html>

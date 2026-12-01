@@ -8,7 +8,7 @@ const vm = require('node:vm');
 function page(name = 'index') {
   const nodes = new Map();
   const node = () => ({ textContent: '', value: '', checked: false, disabled: false,
-    children: [], addEventListener() {}, removeAttribute() {},
+    children: [], listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; }, removeAttribute() {},
     replaceChildren(...children) { this.children = children; },
   });
   const html = fs.readFileSync(`firmware/src/${name}.html`, 'utf8');
@@ -425,4 +425,161 @@ test('the system page refresh works in safe mode, where only health and updates 
   await p.sandbox.refreshSystem();
   assert.equal(p.get('system-status').textContent, 'board unreachable, retrying…');
   assert.equal(p.get('system-mode').textContent, 'normal');
+});
+
+const sendspin = (overrides = {}) => ({ enabled: false, unpaired_access: true, state: 'off', detail: null, paired_servers: 0, session: null, ...overrides });
+const session = (overrides = {}) => ({ paired: true, playback: true, source: true, streaming: false, synced: true, ...overrides });
+const answer = (body, ok = true) => ({ ok, json: async () => body });
+
+test('the pages carry the Music Assistant controls, disabled in the markup until the board answers', () => {
+  const settings = fs.readFileSync('firmware/src/settings.html', 'utf8');
+  assert.match(settings, /<h2 id="set-ma">Music Assistant<\/h2>/);
+  assert.match(settings, /<label><input id="sendspin-enabled" type="checkbox" disabled> Offer LINE IN to Music Assistant<\/label>/);
+  assert.match(settings, /<label><input id="sendspin-unpaired" type="checkbox" disabled> Allow without pairing<\/label>/);
+  assert.match(settings, /id="sendspin-status" role="status"/);
+  assert.match(settings, /class="error" id="sendspin-error" role="status"/);
+  assert.match(settings, /Off by default\./);
+  assert.doesNotMatch(settings, /token/i);
+  const system = fs.readFileSync('firmware/src/system.html', 'utf8');
+  assert.match(system, /<h2 id="system-sendspin-heading">Music Assistant<\/h2>/);
+  for (const id of ['state', 'paired', 'session']) assert.match(system, new RegExp(`<dd id="system-sendspin-${id}"></dd>`));
+  assert.match(system, /<a href="\/api\/sendspin">\/api\/sendspin<\/a>/);
+});
+
+test('the Music Assistant switches stay disabled until the first answer, then show what the board reports', async () => {
+  const p = page('settings');
+  const controls = ['sendspin-enabled', 'sendspin-unpaired'].map((id) => p.get(id));
+  for (const control of controls) control.disabled = true;
+  const urls = [];
+  p.sandbox.fetch = async (url) => { urls.push(url); return answer({}, false); };
+  await p.sandbox.refreshSendspin();
+  assert.deepEqual(urls, ['/api/sendspin']);
+  assert.deepEqual(controls.map((c) => c.disabled), [true, true]);
+  p.sandbox.fetch = async () => answer(sendspin({ enabled: true, unpaired_access: false, state: 'listening' }));
+  await p.sandbox.refreshSendspin();
+  assert.deepEqual(controls.map((c) => c.disabled), [false, false]);
+  assert.deepEqual(controls.map((c) => c.checked), [true, false]);
+  assert.equal(p.get('sendspin-status').textContent, 'waiting for Music Assistant');
+  // A board that stops answering takes the switches away again and says so.
+  p.sandbox.fetch = async () => { throw new Error('offline'); };
+  await p.sandbox.refreshSendspin();
+  assert.deepEqual(controls.map((c) => c.disabled), [true, true]);
+  assert.equal(p.get('sendspin-status').textContent, 'no answer, retrying…');
+});
+
+test('pairing stays editable while the Music Assistant input is off, as Sonos autoplay does', () => {
+  const p = page('settings');
+  p.sandbox.renderSendspin(sendspin({ enabled: false, unpaired_access: true }));
+  assert.equal(p.get('sendspin-enabled').checked, false);
+  assert.equal(p.get('sendspin-unpaired').checked, true);
+  assert.equal(p.get('sendspin-unpaired').disabled, false);
+  assert.equal(p.get('sendspin-status').textContent, 'off');
+});
+
+test('turning the Music Assistant input on posts only that field and shows the returned state', async () => {
+  const p = page('settings');
+  p.sandbox.renderSendspin(sendspin());
+  const requests = [];
+  let respond;
+  p.sandbox.fetch = (url, options) => { requests.push([url, options.method, options.body]); return new Promise((resolve) => { respond = resolve; }); };
+  p.get('sendspin-enabled').checked = true;
+  const sent = p.get('sendspin-enabled').listeners.change();
+  assert.deepEqual(requests, [['/api/sendspin', 'POST', '{"enabled":true}']]);
+  assert.equal(p.get('sendspin-enabled').disabled, true, 'disabled while the request is in flight');
+  // A poll must not start, and a second change must not send, while the request is in flight.
+  await p.sandbox.refreshSendspin();
+  await p.sandbox.sendSendspin({ enabled: false });
+  assert.equal(requests.length, 1);
+  respond(answer(sendspin({ enabled: true, state: 'listening' })));
+  await sent;
+  assert.equal(p.get('sendspin-enabled').checked, true);
+  assert.equal(p.get('sendspin-enabled').disabled, false);
+  assert.equal(p.get('sendspin-status').textContent, 'waiting for Music Assistant');
+  assert.equal(p.get('sendspin-error').textContent, '');
+});
+
+test('requiring pairing posts only that field, and an older poll cannot undo the answer', async () => {
+  const p = page('settings');
+  p.sandbox.renderSendspin(sendspin({ enabled: true, state: 'listening' }));
+  let poll;
+  p.sandbox.fetch = () => new Promise((resolve) => { poll = resolve; });
+  const polled = p.sandbox.refreshSendspin();
+  const requests = [];
+  p.sandbox.fetch = async (url, options) => { requests.push([url, options.method, options.body]); return answer(sendspin({ enabled: true, unpaired_access: false, state: 'listening' })); };
+  p.get('sendspin-unpaired').checked = false;
+  await p.get('sendspin-unpaired').listeners.change();
+  assert.deepEqual(requests, [['/api/sendspin', 'POST', '{"unpaired_access":false}']]);
+  assert.equal(p.get('sendspin-unpaired').checked, false);
+  poll(answer(sendspin({ enabled: true, unpaired_access: true, state: 'listening' })));
+  await polled;
+  assert.equal(p.get('sendspin-unpaired').checked, false);
+});
+
+test('a refused Music Assistant change restores the switch and shows the board\'s error', async () => {
+  const p = page('settings');
+  p.sandbox.renderSendspin(sendspin());
+  p.sandbox.fetch = async () => answer({ error: 'Settings store full' }, false);
+  p.get('sendspin-enabled').checked = true;
+  await p.get('sendspin-enabled').listeners.change();
+  assert.equal(p.get('sendspin-enabled').checked, false);
+  assert.equal(p.get('sendspin-enabled').disabled, false);
+  assert.equal(p.get('sendspin-error').textContent, 'Settings store full');
+  assert.equal(p.get('sendspin-status').textContent, 'off');
+  // A poll leaves the error in place; the next accepted change clears it.
+  p.sandbox.renderSendspin(sendspin());
+  assert.equal(p.get('sendspin-error').textContent, 'Settings store full');
+  p.sandbox.fetch = async () => answer(sendspin({ enabled: true, state: 'listening' }));
+  await p.sandbox.sendSendspin({ enabled: true });
+  assert.equal(p.get('sendspin-error').textContent, '');
+  // No answer at all still restores the switch and says something.
+  p.sandbox.fetch = async () => { throw new Error(''); };
+  p.get('sendspin-enabled').checked = false;
+  await p.get('sendspin-enabled').listeners.change();
+  assert.equal(p.get('sendspin-enabled').checked, true);
+  assert.equal(p.get('sendspin-error').textContent, 'Music Assistant request failed.');
+});
+
+test('every Music Assistant state reads in plain words', () => {
+  const p = page('settings');
+  const shown = (status) => { p.sandbox.renderSendspin(sendspin({ enabled: true, ...status })); return p.get('sendspin-status').textContent; };
+  assert.equal(shown({ enabled: false, state: 'off' }), 'off');
+  assert.equal(shown({ state: 'listening' }), 'waiting for Music Assistant');
+  assert.equal(shown({ state: 'connecting', session: session({ source: false }) }), 'connecting');
+  assert.equal(shown({ state: 'connected', session: session() }), 'connected, waiting for Music Assistant to start it');
+  assert.equal(shown({ state: 'connected', session: session({ source: false }) }), 'connected, not yet approved in Music Assistant');
+  assert.equal(shown({ state: 'streaming', session: session({ streaming: true }) }), 'sending audio');
+  assert.equal(shown({ state: 'fault', detail: 'port 8927 in use' }), 'cannot run: port 8927 in use');
+  assert.equal(shown({ state: 'fault', detail: null }), 'cannot run');
+  // A state this page does not know is shown as unknown, not as a guess.
+  assert.equal(shown({ state: 'toString' }), '?');
+});
+
+test('the system page shows the Music Assistant state, pairings and session as text', () => {
+  const p = page('system');
+  const shown = (status) => { p.sandbox.renderSendspin(status); return ['state', 'paired', 'session'].map((id) => p.get(`system-sendspin-${id}`).textContent); };
+  assert.deepEqual(shown(sendspin()), ['off', '0', 'none']);
+  assert.deepEqual(shown(sendspin({ enabled: true, state: 'streaming', paired_servers: 2, session: session({ streaming: true }) })), ['sending audio', '2', 'paired, sending audio']);
+  assert.deepEqual(shown(sendspin({ enabled: true, state: 'connected', session: session({ paired: false }) })), ['connected, waiting for Music Assistant to start it', '0', 'unpaired access, connected']);
+  assert.deepEqual(shown(sendspin({ enabled: true, state: 'connected', paired_servers: 1, session: session({ source: false }) })),
+    ['connected, not yet approved in Music Assistant', '1', 'paired, not yet approved']);
+  assert.deepEqual(shown(null), ['?', '?', '?']);
+});
+
+test('the system page refresh reads /api/sendspin and survives a board without it', async () => {
+  const p = page('system');
+  const answers = { '/api/health': health(), '/api/metrics': {}, '/api/sendspin': sendspin({ enabled: true, state: 'listening', paired_servers: 1 }) };
+  p.sandbox.fetch = async (url) => (answers[url] ? answer(answers[url]) : answer({}, false));
+  await p.sandbox.refreshSystem();
+  assert.match(p.get('system-status').textContent, /^updated /);
+  assert.equal(p.get('system-sendspin-state').textContent, 'waiting for Music Assistant');
+  assert.equal(p.get('system-sendspin-paired').textContent, '1');
+  assert.equal(p.get('system-sendspin-session').textContent, 'none');
+  // Safe mode serves no such route: the facts read unknown and the rest of the page still updates.
+  delete answers['/api/sendspin'];
+  delete answers['/api/metrics'];
+  answers['/api/health'] = health({ mode: 'safe', consecutive_failures: 3 });
+  await p.sandbox.refreshSystem();
+  assert.match(p.get('system-status').textContent, /^updated /);
+  assert.equal(p.get('system-sendspin-state').textContent, '?');
+  assert.equal(p.get('system-mode').textContent, 'safe');
 });
