@@ -314,6 +314,9 @@ fn maximal_response_fits() {
             http_stack_free_bytes: Some(u32::MAX),
             main_stack_free_bytes: Some(u32::MAX),
             recognizer_stack_free_bytes: Some(u32::MAX),
+            recognizer_lookups: Some(u32::MAX),
+            recognizer_internal_low_bytes: Some(u32::MAX),
+            recognizer_internal_largest_bytes: Some(u32::MAX),
         },
         || maximal_listeners,
     )
@@ -324,7 +327,7 @@ fn maximal_response_fits() {
         std::mem::size_of::<Snapshot>(),
         std::mem::size_of::<Cache>()
     );
-    // The measured maximum is 4459 (firmware/src/device_metrics.rs MAX_BODY_BYTES); a silent
+    // The measured maximum is 4581 (firmware/src/device_metrics.rs MAX_BODY_BYTES); a silent
     // drift into the last 128 bytes of the cap fails here before it fails on the board.
     assert!(
         body.len() + 128 <= MAX_BODY_BYTES,
@@ -802,6 +805,7 @@ fn stack_watermarks_preserve_missing_zero_and_maximum_per_task() {
             http_stack_free_bytes: values[turn],
             main_stack_free_bytes: values[(turn + 1) % 3],
             recognizer_stack_free_bytes: values[(turn + 2) % 3],
+            ..StackFree::default()
         };
         let body = prepare_response(
             &cache,
@@ -823,6 +827,42 @@ fn stack_watermarks_preserve_missing_zero_and_maximum_per_task() {
             ),
         ] {
             assert_eq!(value[name], serde_json::to_value(expected).unwrap());
+        }
+    }
+}
+#[test]
+fn lookup_memory_is_null_until_a_lookup_finishes_then_reports_each_number() {
+    let cache = Cache::new();
+    let names = [
+        "recognizer_lookups",
+        "recognizer_internal_low_bytes",
+        "recognizer_internal_largest_bytes",
+    ];
+    for (stacks, expected) in [
+        (StackFree::default(), [None; 3]),
+        (
+            StackFree {
+                recognizer_lookups: Some(7),
+                recognizer_internal_low_bytes: Some(0),
+                recognizer_internal_largest_bytes: Some(28_672),
+                ..StackFree::default()
+            },
+            [Some(7u32), Some(0), Some(28_672)],
+        ),
+    ] {
+        let body = prepare_response(
+            &cache,
+            || 1,
+            None,
+            None,
+            None,
+            stacks,
+            || [listener_observation::Observation::default(); 2],
+        )
+        .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        for (name, expected) in names.iter().zip(expected) {
+            assert_eq!(value[*name], serde_json::to_value(expected).unwrap());
         }
     }
 }

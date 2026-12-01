@@ -245,7 +245,8 @@ function renderSystem(metrics, ota, input) {
   set('system-ota', 'textContent', updatesText(ota));
   set('system-gain', 'textContent', input ? `${input.gain_db} dB (0 to ${input.max_db} in ${input.step_db} dB steps)` : '?');
   set('system-format', 'textContent', settings.active_format ? `${settings.active_format.toUpperCase()}${settings.recognition_enabled ? ', recognition on' : ', recognition off'}` : '?');
-  set('system-internal', 'textContent', c.internal_free != null ? `${kb(c.internal_free)} free, largest block ${kb(c.internal_largest)}, window low ${kb(c.internal_min_sum)}` : '?');
+  const lookups = m.recognizer_lookups != null ? `; ${m.recognizer_lookups} lookups, the last left a low of ${kb(m.recognizer_internal_low_bytes)} and a largest block of ${kb(m.recognizer_internal_largest_bytes)}` : '';
+  set('system-internal', 'textContent', c.internal_free != null ? `${kb(c.internal_free)} free, largest block ${kb(c.internal_largest)}, window low ${kb(c.internal_min_sum)}${lookups}` : '?');
   set('system-psram', 'textContent', c.psram_free != null ? `${kb(c.psram_free)} free, largest block ${kb(c.psram_largest)}` : '?');
   const stacks = [];
   if (m.main_stack_free_bytes != null) stacks.push(`main ${m.main_stack_free_bytes} B`);

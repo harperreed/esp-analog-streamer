@@ -314,13 +314,17 @@ pub(crate) struct NetworkMetadata {
     pub connected: bool,
     pub disconnects: u32,
 }
-/// Each task's lowest free stack since it started, in bytes. `None` until that task reports:
-/// the recognizer reports only when recognition is on.
+/// Each task's lowest free stack since it started, in bytes, and what the recognizer's lookups
+/// leave of internal RAM (`lookup_memory::Report`). `None` until that task reports: the
+/// recognizer reports only when recognition is on, and its lookup fields after the first lookup.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct StackFree {
     pub http_stack_free_bytes: Option<u32>,
     pub main_stack_free_bytes: Option<u32>,
     pub recognizer_stack_free_bytes: Option<u32>,
+    pub recognizer_lookups: Option<u32>,
+    pub recognizer_internal_low_bytes: Option<u32>,
+    pub recognizer_internal_largest_bytes: Option<u32>,
 }
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 struct Response<'a> {
@@ -338,8 +342,9 @@ struct Response<'a> {
 }
 const _: () = assert!(std::mem::size_of::<Response>() <= 768);
 // The maximal response (every counter at its type's maximum, both slots writing) serializes to
-// 4459 bytes; `maximal_response_fits` in core/tests/device_metrics.rs measures it.
-pub(crate) const MAX_BODY_BYTES: usize = 4608;
+// 4581 bytes; `maximal_response_fits` in core/tests/device_metrics.rs measures it. The host
+// reader's cap must match: MAX_BODY_BYTES in scripts/device_metrics.py.
+pub(crate) const MAX_BODY_BYTES: usize = 4736;
 #[derive(Debug)]
 pub(crate) enum ResponseError {
     Unavailable(Unavailable),

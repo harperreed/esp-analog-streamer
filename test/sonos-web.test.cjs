@@ -314,6 +314,17 @@ test('the system page renders firmware, slots, memory, capture, listeners and ne
   assert.equal(p.get('system-stacks').textContent, 'not reported yet');
 });
 
+test('the system page adds what the last lookup left of internal RAM once one has run', () => {
+  const p = page('system');
+  const metrics = { capture: { internal_free: 24231, internal_largest: 22528, internal_min_sum: 20000 },
+    recognizer_lookups: 3, recognizer_internal_low_bytes: 30720, recognizer_internal_largest_bytes: 28672 };
+  p.sandbox.renderSystem(metrics, null, null);
+  assert.equal(p.get('system-internal').textContent,
+    '23.7 KB free, largest block 22.0 KB, window low 19.5 KB; 3 lookups, the last left a low of 30.0 KB and a largest block of 28.0 KB');
+  p.sandbox.renderSystem({ ...metrics, recognizer_lookups: null }, null, null);
+  assert.equal(p.get('system-internal').textContent, '23.7 KB free, largest block 22.0 KB, window low 19.5 KB');
+});
+
 const health = (overrides = {}) => ({ mode: 'normal', boot_count: 7, consecutive_failures: 0, last_reset: 'software',
   last_failure: 'encoder_terminal', healthy_for_s: 412, capture: 'ok', encoder: 'healthy', network: 'up', ...overrides });
 
