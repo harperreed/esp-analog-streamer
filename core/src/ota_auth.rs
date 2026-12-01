@@ -40,11 +40,12 @@ impl Token {
     }
 
     /// The token a build was given, if an upload could ever have presented it: not empty, at
-    /// most [`MAX_TOKEN_BYTES`] and free of control characters. Firmware that compiled its token
-    /// in accepted any text, so this accepts more than [`Token::from_random`] writes.
+    /// most [`MAX_TOKEN_BYTES`] and free of control characters other than a tab, which a header
+    /// value may hold. Firmware that compiled its token in accepted any text, so this accepts
+    /// more than [`Token::from_random`] writes.
     pub fn from_build(text: &str) -> Option<Self> {
-        let usable =
-            (1..=MAX_TOKEN_BYTES).contains(&text.len()) && !text.contains(char::is_control);
+        let usable = (1..=MAX_TOKEN_BYTES).contains(&text.len())
+            && !text.contains(|c: char| c.is_control() && c != '\t');
         usable.then(|| Self(text.to_owned()))
     }
 
@@ -163,7 +164,8 @@ impl Setting {
 
     /// The build seed rule: an undecided board whose build carries a usable token adopts it.
     /// `None` means there is nothing to adopt: the board has a stored choice already, or the
-    /// build has no usable token. The caller stores what this returns.
+    /// build has no usable token. The caller stores what this returns, and applies the rule
+    /// only to a board with nothing stored: a stored value it cannot read may be a choice.
     pub fn seeded(&self, build_token: &str) -> Option<Setting> {
         match self {
             Setting::Undecided => Token::from_build(build_token).map(Setting::On),

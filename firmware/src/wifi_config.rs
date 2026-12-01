@@ -47,6 +47,17 @@ const NAMESPACE: &str = "wifi_setup";
 const KEY: &str = "config";
 const KEY_C: &CStr = c"config";
 
+/// What [`StringRecord::read`] found.
+pub enum Stored<T> {
+    /// Nothing is stored under the key.
+    Absent,
+    /// Something is stored that this code did not write: it is longer than any record, or it
+    /// is not a string.
+    Foreign,
+    /// The stored text, as the caller's parser read it.
+    Text(T),
+}
+
 /// One NVS string, key `config` in a namespace of its own, replaced without an erase. The
 /// module documentation says what a rejected or interrupted replacement leaves.
 pub struct StringRecord {
@@ -70,18 +81,18 @@ impl StringRecord {
     }
 
     /// Hands the stored text to `parse` and returns its answer; the text is wiped afterwards.
-    /// `None` when nothing is stored, and also when the stored value is longer than
-    /// `max_text_bytes` or not a string: this code did not write it. An error means the storage
-    /// could not be read.
+    /// A stored value longer than `max_text_bytes`, or one that is not a string, is
+    /// [`Stored::Foreign`]. An error means the storage could not be read.
     pub fn read<T>(
         &self,
         max_text_bytes: usize,
         parse: impl FnOnce(&str) -> T,
-    ) -> Result<Option<T>> {
+    ) -> Result<Stored<T>> {
         // One more than the longest text, for the terminator.
         let mut text = vec![0u8; max_text_bytes + 1];
         let stored = match self.nvs.get_str(KEY, &mut text) {
-            Ok(stored) => stored,
+            Ok(Some(stored)) => Stored::Text(parse(stored)),
+            Ok(None) => Stored::Absent,
             Err(error)
                 if matches!(
                     error.code(),
@@ -92,13 +103,12 @@ impl StringRecord {
                     "{}: stored value is not a record ({error}); ignoring it",
                     self.what
                 );
-                None
+                Stored::Foreign
             }
             Err(error) => return Err(error).with_context(|| format!("reading the {}", self.what)),
         };
-        let parsed = stored.map(parse);
         text.fill(0);
-        Ok(parsed)
+        Ok(stored)
     }
 
     /// Replaces the record with `text`, which is wiped afterwards. On an error the old record
@@ -146,14 +156,14 @@ impl Store {
     /// not a valid record: the board then waits for USB setup instead of failing every boot.
     /// An error means the storage could not be read.
     pub fn load(&self) -> Result<Option<Credentials>> {
-        let stored = self.record.read(MAX_TEXT_BYTES, from_text)?;
-        Ok(stored.and_then(|parsed| match parsed {
-            Ok(credentials) => Some(credentials),
-            Err(error) => {
+        Ok(match self.record.read(MAX_TEXT_BYTES, from_text)? {
+            Stored::Text(Ok(credentials)) => Some(credentials),
+            Stored::Text(Err(error)) => {
                 log::warn!("wifi record: {error}; ignoring it");
                 None
             }
-        }))
+            Stored::Absent | Stored::Foreign => None,
+        })
     }
 
     /// Replaces the record. On an error the old record is still the stored one. See the module

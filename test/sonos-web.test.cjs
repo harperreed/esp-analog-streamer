@@ -400,6 +400,9 @@ test('the system page says whether updates are on, off or not chosen, that USB c
   assert.doesNotMatch(leaked, /00112233/);
   // An answer without a known setting is shown as unknown, not as a guess.
   assert.equal(shown({ ...slot, enabled: true }), '?');
+  assert.equal(shown({ ...slot, enabled: true, setting: 'toString' }), '?');
+  // Browsers older than Object.hasOwn must still render the page.
+  assert.doesNotMatch(fs.readFileSync('firmware/src/app.js', 'utf8'), /Object\.hasOwn\(/);
   const html = fs.readFileSync('firmware/src/system.html', 'utf8');
   assert.doesNotMatch(html + fs.readFileSync('firmware/src/app.js', 'utf8'), /in this firmware build|with the token\)/);
 });

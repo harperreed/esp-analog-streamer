@@ -32,7 +32,7 @@ use esp_shazam_core::ota_auth::{
     Refusal, Setting, Status, MAX_TEXT_BYTES, MAX_TOKEN_BYTES, RANDOM_BYTES,
 };
 
-use crate::wifi_config::StringRecord;
+use crate::wifi_config::{Stored, StringRecord};
 
 const NAMESPACE: &str = "ota_setup";
 
@@ -66,10 +66,12 @@ pub struct Updates {
 impl Updates {
     /// Loads the setting and puts it into effect. Call it once at boot, on the main task.
     ///
-    /// A board with no stored setting adopts `build_token`, the build's `ota_token`, if that is
-    /// a usable token, and stores it. From then on the stored setting is the only authority and
+    /// A board with nothing stored adopts `build_token`, the build's `ota_token`, if that is a
+    /// usable token, and stores it. From then on the stored setting is the only authority and
     /// later builds' tokens are ignored. Nothing here fails the boot: a setting that cannot be
-    /// read is undecided, and an undecided board refuses uploads.
+    /// read is undecided, and an undecided board refuses uploads. That includes a board whose
+    /// `ota_setup` namespace cannot be opened: it adopts nothing, because nobody can tell what
+    /// it stored.
     pub fn start(partition: EspDefaultNvsPartition, build_token: &str) -> Self {
         let mut record = StringRecord::open(partition, NAMESPACE, true, "update setting")
             .inspect_err(|error| log::error!("updates: {error:#}; uploads are refused"))
@@ -77,38 +79,49 @@ impl Updates {
         let stored = record
             .as_ref()
             .map(|record| record.read(MAX_TEXT_BYTES, Setting::from_text));
-        let (mut setting, readable) = match stored {
-            Some(Ok(Some(Ok(setting)))) => (setting, true),
-            Some(Ok(Some(Err(error)))) => {
-                log::warn!("updates: {error}; treating the board as undecided");
-                (Setting::Undecided, true)
+        let setting = match (stored, record.as_mut()) {
+            (Some(Ok(Stored::Text(Ok(setting)))), _) => setting,
+            // The build seed rule, for a board with nothing stored. That is every board coming
+            // from firmware that compiled its token in, so those stay updatable without USB.
+            (Some(Ok(Stored::Absent)), Some(record)) => Self::seed(record, build_token),
+            // Something is stored that this firmware cannot read. It may be the person's
+            // choice, written by a later layout, so no build token replaces it: the board is
+            // undecided until USB sets it.
+            (Some(Ok(Stored::Text(Err(error)))), _) => {
+                log::warn!("updates: {error}; the board is undecided until USB sets it");
+                Setting::Undecided
             }
-            Some(Ok(None)) => (Setting::Undecided, true),
-            Some(Err(error)) => {
+            (Some(Ok(Stored::Foreign)), _) => {
+                log::warn!("updates: the board is undecided until USB sets it");
+                Setting::Undecided
+            }
+            (Some(Err(error)), _) => {
                 log::error!("updates: {error:#}; uploads are refused");
-                (Setting::Undecided, false)
+                Setting::Undecided
             }
-            None => (Setting::Undecided, false),
+            (Some(Ok(Stored::Absent)), None) | (None, _) => Setting::Undecided,
         };
-        // Without a readable store nobody knows what the person chose, so nothing is adopted.
-        if let (true, Some(record)) = (readable, record.as_mut()) {
-            if let Some(adopted) = setting.seeded(build_token) {
-                match adopted.to_text().map(|text| record.replace(text)) {
-                    Some(Ok(())) => {
-                        log::info!("updates: adopted this build's token as the stored setting")
-                    }
-                    // Still in effect for this boot, so the board stays updatable; the next
-                    // boot finds no stored setting and tries again.
-                    _ => log::error!("updates: this build's token is in effect but was not stored"),
-                }
-                setting = adopted;
-            } else if setting == Setting::Undecided && !build_token.is_empty() {
-                log::warn!("updates: this build's token is not usable (too long, or it holds a control character); not adopted");
-            }
-        }
         log::info!("updates: {}", setting.status().as_str());
         *current() = setting;
         Self { record }
+    }
+
+    /// The setting for a board with nothing stored: the build's token, adopted and stored, or
+    /// undecided when the build has none.
+    fn seed(record: &mut StringRecord, build_token: &str) -> Setting {
+        let Some(adopted) = Setting::Undecided.seeded(build_token) else {
+            if !build_token.is_empty() {
+                log::warn!("updates: this build's token is not usable (too long, or it holds a control character); not adopted");
+            }
+            return Setting::Undecided;
+        };
+        match adopted.to_text().map(|text| record.replace(text)) {
+            Some(Ok(())) => log::info!("updates: adopted this build's token as the stored setting"),
+            // Still in effect for this boot, so the board stays updatable; the next boot finds
+            // nothing stored and tries again.
+            _ => log::error!("updates: this build's token is in effect but was not stored"),
+        }
+        adopted
     }
 
     /// Turns updates on with a new random token, or off, and stores that before it takes

@@ -23,6 +23,8 @@ RPC_UPDATE_SETTING = 0xE0
 RPC_SET_UPDATES = 0xE1
 UPDATE_SETTINGS = ('undecided', 'off', 'on')
 ERROR_UNKNOWN_RPC = 0x02
+ERROR_UNABLE_TO_CONNECT = 0x03
+MAY_HAVE_CHANGED = 'the setting may have changed; read it with: updates show'
 NO_UPDATE_CHOICE = 'this firmware has no update choice; it predates per-board update tokens'
 STATE_NAMES = {0x00: 'stopped', 0x01: 'awaiting_authorization', 0x02: 'ready', 0x03: 'provisioning', 0x04: 'provisioned'}
 STATE_PROVISIONED = 0x04
@@ -236,9 +238,11 @@ class Client:
                     return None
                 if on and len(found) == 2 and found[0] == 'on' and re.fullmatch('[0-9a-f]{32}', found[1]):
                     return found[1]
-                raise Failure('the board gave an answer this tool does not know; read the setting with: updates show')
-            refuse(packet_type, data, {ERROR_UNKNOWN_RPC: NO_UPDATE_CHOICE})
-        raise Failure('the board did not confirm; read the setting with: updates show')
+                raise Failure(f'the board gave an answer this tool does not know; {MAY_HAVE_CHANGED}')
+            # A Wi-Fi trial that fails meanwhile reports on the same line; it says nothing about this command.
+            if (packet_type, bytes(data[:1])) != (TYPE_ERROR_STATE, bytes([ERROR_UNABLE_TO_CONNECT])):
+                refuse(packet_type, data, {ERROR_UNKNOWN_RPC: NO_UPDATE_CHOICE})
+        raise Failure(f'the board did not confirm; {MAY_HAVE_CHANGED}')
 
 
 def refuse(packet_type, data, hints=None):
@@ -260,6 +264,8 @@ class TokenFile:
         self.temporary = None
 
     def reserve(self):
+        if not self.path or os.path.isdir(self.path):
+            raise Failure('--token-file must name a file')
         if not self.force and os.path.lexists(self.path):
             raise Failure(f'{self.path} exists; give --force to replace it')
         # mkstemp creates the file with mode 600.
@@ -273,7 +279,18 @@ class TokenFile:
             self.temporary = None
         else:
             # A link fails if PATH appeared since `reserve`; a rename would overwrite it.
-            os.link(self.temporary, self.path)
+            try:
+                os.link(self.temporary, self.path)
+            except FileExistsError:
+                raise
+            except OSError:
+                # No hard links here: create PATH itself, which also fails if it exists.
+                descriptor = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                try:
+                    os.write(descriptor, token.encode() + b'\n')
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
 
     def release(self):
         if self.descriptor is not None:

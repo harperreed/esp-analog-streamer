@@ -66,6 +66,17 @@ class TokenTests(unittest.TestCase):
         self.assertEqual(ota_push.token_file(self.write(b' correct horse \n'), self.warnings.append), ' correct horse ')
         self.assertEqual(self.warnings, [])
 
+    def test_a_token_with_a_line_break_or_other_control_character_is_refused_without_printing_it(self):
+        # http.client names a header value it refuses, so such a token must never reach it.
+        for source in (('secret\rtoken', {}, None), (None, {'OTA_TOKEN': 'secret-token\n'}, None),
+                       (None, {}, 'ota_token = "secret\x01token"\n')):
+            with self.assertRaises(ota_push.Failure) as caught:
+                ota_push.token_from(*source)
+            self.assertNotIn('secret', str(caught.exception))
+        self.assertEqual(ota_push.token_from('tab\tinside', {}, None), 'tab\tinside')
+        with self.assertRaises(ota_push.Failure):
+            ota_push.token_from(ota_push.token_file(self.write(b'secret\r\r\n'), self.warnings.append), {}, None)
+
     def test_a_token_file_other_users_can_read_draws_a_warning_without_the_token(self):
         ota_push.token_file(self.write(b'very-secret-token\n', 0o644), self.warnings.append)
         self.assertEqual(len(self.warnings), 1)
@@ -109,6 +120,12 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('unreachable', err)
         self.assertNotIn(self.TOKEN, out + err)
+
+    def test_a_token_from_the_environment_with_a_newline_fails_plainly_and_is_not_printed(self):
+        code, out, err = self.run_main(environment={'OTA_TOKEN': self.TOKEN + '\n'})
+        self.assertEqual((code, out), (2, ''))
+        self.assertTrue(err.startswith('FAIL  '))
+        self.assertNotIn(self.TOKEN, err)
 
     def test_the_token_is_not_an_argument(self):
         code, out, err = self.run_main('--token', self.TOKEN)

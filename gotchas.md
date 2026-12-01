@@ -1591,7 +1591,9 @@ Read from source and built; no board has run it (`docs/usb-setup.md`).
   `undecided`, `off` or `on` in NVS namespace `ota_setup`; only the USB commands `0xE0` and
   `0xE1` change it (`scripts/improv-serial updates show|on|off`, `firmware/src/ota_auth.rs`).
   `ota_token` in `cfg.toml` is a seed: a board with no stored setting adopts it once, which is
-  what keeps boards from compiled-token firmware updatable without USB. Do not consult
+  what keeps boards from compiled-token firmware updatable without USB. A stored value the
+  firmware cannot read, or a namespace it cannot open, leaves the board `undecided` and adopts
+  nothing: that fails closed and then needs USB. Do not consult
   `CONFIG.ota_token` anywhere else, and do not add an HTTP route that changes the setting or
   returns the token. A raw UART capture of `updates on` holds the new token: the reply shares
   the wire with the log. `scripts/ota-push` lost `--token`; use `--token-file`.

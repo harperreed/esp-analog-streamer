@@ -53,6 +53,7 @@ fn a_build_token_is_usable_when_it_is_bounded_text_without_control_characters() 
         GENERATED,
         "x",
         "caf\u{e9}-token",
+        "tab\tinside",
         &"t".repeat(MAX_TOKEN_BYTES),
     ] {
         let token = Token::from_build(usable).expect("usable build token");
@@ -63,7 +64,7 @@ fn a_build_token_is_usable_when_it_is_bounded_text_without_control_characters() 
         "",
         &"t".repeat(MAX_TOKEN_BYTES + 1),
         "line\nbreak",
-        "tab\tinside",
+        "return\rinside",
         "nul\0inside",
         "delete\u{7f}",
         "c1\u{85}control",

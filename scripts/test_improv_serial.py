@@ -385,6 +385,42 @@ class PseudoTerminalTests(unittest.TestCase):
         self.assertEqual([entry.name for entry in path.parent.iterdir()], ['token'])
         self.assertEqual(board.unexpected, [])
 
+    def test_updates_on_refuses_a_path_it_could_not_finish_with_before_it_asks_the_board(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        board = self.board([])
+        for argv in (['--token-file', str(directory), '--force'], ['--token-file', '']):
+            code, out, err = self.run_tool('updates', 'on', *argv)
+            self.assertEqual((code, out), (1, ''), argv)
+            self.assertTrue(err.startswith('FAIL  '), err)
+        self.assertEqual(bytes(board.received), b'')
+
+    def test_updates_on_saves_the_token_where_hard_links_are_not_supported(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        self.board([self.ready(), (command('set_updates_on'), on_the_wire('set_updates_result_on_with_made_up_token'))])
+        with mock.patch.object(improv_serial.os, 'link', side_effect=PermissionError(1, 'Operation not permitted')):
+            code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(path.read_text(), TOKEN + '\n')
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual([entry.name for entry in path.parent.iterdir()], ['token'])
+
+    def test_an_unrelated_connection_error_does_not_end_updates_on(self):
+        # A Wi-Fi trial that fails at boot reports "unable to connect" on the same line.
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        reply = on_the_wire('error_unable_to_connect', 'state_ready', 'set_updates_result_on_with_made_up_token')
+        self.board([self.ready(), (command('set_updates_on'), reply)])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(path.read_text(), TOKEN + '\n')
+
+    def test_updates_on_without_an_answer_says_the_setting_may_have_changed(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'token'
+        self.board([self.ready(), (command('set_updates_on'), b'')])
+        code, out, err = self.run_tool('updates', 'on', '--token-file', str(path))
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn('may have changed', err)
+        self.assertIn('updates show', err)
+
     def test_earlier_firmware_without_the_update_choice_is_named_as_such(self):
         self.board([self.ready(), (command('request_update_setting'), on_the_wire('error_unknown_rpc'))])
         code, out, err = self.run_tool('updates', 'show')

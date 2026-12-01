@@ -8,6 +8,7 @@ import re
 import stat
 import sys
 import time
+import unicodedata
 import urllib.request
 
 HEAD_BYTES = 32 + 256
@@ -57,12 +58,12 @@ def token_file(path, warn):
 def token_from(from_file, environment, cfg_text):
     """The token to send: the --token-file's, else $OTA_TOKEN, else cfg.toml's ota_token (the token a workstation
     build seeded its board with); empty means nothing to send."""
-    if from_file:
-        return from_file
-    if environment.get('OTA_TOKEN'):
-        return environment['OTA_TOKEN']
     match = re.search(r'^\s*ota_token\s*=\s*"([^"]*)"', cfg_text or '', re.M)
-    return match.group(1) if match else ''
+    token = from_file or environment.get('OTA_TOKEN') or (match.group(1) if match else '')
+    # No board adopts such a token, and http.client would quote the header value it refuses.
+    if any(unicodedata.category(character) == 'Cc' and character != '\t' for character in token):
+        raise Failure('the token holds a control character, such as a line break; no board accepts it')
+    return token
 
 
 def push(host, image, token, timeout):
@@ -165,10 +166,10 @@ def main(argv=None):
             cfg_text = file.read()
     try:
         from_file = token_file(args.token_file, lambda text: print(f'warning: {text}', file=sys.stderr)) if args.token_file else None
+        token = token_from(from_file, os.environ, cfg_text)
     except Failure as error:
         print(f'FAIL  {error}', file=sys.stderr)
         return 2
-    token = token_from(from_file, os.environ, cfg_text)
     if not token:
         print('FAIL  no token: pass --token-file, set OTA_TOKEN, or set ota_token in cfg.toml', file=sys.stderr)
         return 2
@@ -186,6 +187,10 @@ def main(argv=None):
     except OSError as error:
         print(f'FAIL  board unreachable during the upload: {error}', file=sys.stderr)
         return 1
+    except ValueError:
+        # http.client refused a header value. Its message quotes the value, so it is not printed.
+        print('FAIL  the token cannot be sent as an HTTP header', file=sys.stderr)
+        return 2
     if status != 202:
         print(answer_line(status, body), file=sys.stderr)
         return 1

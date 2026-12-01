@@ -191,7 +191,7 @@ const UPDATE_SETTINGS = {
   undecided: ['not chosen yet', 'the board refuses updates over the network. Choose over USB: scripts/improv-serial updates on, or updates off'],
 };
 const updatesText = (ota) => {
-  if (!ota || !Object.hasOwn(UPDATE_SETTINGS, ota.setting)) return '?';
+  if (!ota || !Object.prototype.hasOwnProperty.call(UPDATE_SETTINGS, ota.setting)) return '?';
   const [state, how] = UPDATE_SETTINGS[ota.setting];
   // `enabled` is false with updates on only when there is no other slot to write.
   return `${ota.setting === 'on' && !ota.enabled ? 'on, but this board has no second slot to write an update to' : state}: ${how}`;

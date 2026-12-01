@@ -78,8 +78,8 @@ What to know:
 
 - **Turning updates on always makes a new token.** The earlier token stops working at once. If
   you lose the token file, run `updates on` again.
-- **The token is shown once.** If the tool reports that the token was not saved, or the reply
-  was lost, run `updates on` again.
+- **The token is shown once.** If the tool reports that the token was not saved, or that the
+  setting may have changed, run `updates show` and then `updates on` again.
 - **No restart.** The commands work in setup mode, in the runtime and in safe mode. The board
   writes one short record to flash, as it does for the input gain.
 - **An upload that has begun finishes.** `updates off` refuses the next upload.
@@ -108,14 +108,17 @@ After that first boot the stored setting is the only authority. A later build's 
 is ignored, whether it differs or is empty. `updates off` and `updates on` over USB replace an
 adopted token like any other.
 
-An adopted token may be any text of up to 1024 bytes without control characters. A token the
+An adopted token may be any text of up to 1024 bytes without control characters (a tab is
+allowed). A token the
 board makes is 32 lowercase hexadecimal characters from 16 random bytes.
 
 ### Where the setting lives
 
 One record: NVS namespace `ota_setup`, key `config`, a string of hexadecimal text, written by
 the same no-erase path as the Wi-Fi record. A stored value that is not a valid record reads as
-`undecided`, with a warning in the log; the boot goes on. NVS is not encrypted on this board:
+`undecided`, with a warning in the log; the boot goes on. Such a board adopts no build token:
+the value may be a choice that this firmware cannot read. Set it over USB. The same holds if
+the namespace cannot be opened. NVS is not encrypted on this board:
 someone with the board can read the token. The token travels over plain HTTP on the local
 network.
 
