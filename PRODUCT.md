@@ -34,7 +34,7 @@ The whole product is one board the size of a playing card. There is no app, no a
 - Shows the current song (title, artist, album, cover art, Shazam link), the input level, and a history of recent songs. Recognition can be switched off in a build; the page must still make sense then.
 - Plays the stream in the browser and gives its URL.
 - Sonos: discover, choose a destination, play, stop; format (FLAC or MP3), start-up buffer, automatic playback, input gain.
-- System: health, restart history, update state, firmware upload.
+- System: health, restart history, memory and capture counters, and the update setting. The page has no upload control; updates are pushed with `scripts/ota-push`.
 - The page may load assets from the internet (confirmed 2026-11-30). It must stay usable when they do not load.
 - Every byte of HTML, CSS and JavaScript lives in the firmware image, which is 82 % of its flash slot. Keep the pages small.
 - Song fields are written as text, never as HTML.
