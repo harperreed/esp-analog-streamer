@@ -40,7 +40,7 @@ fn main() -> anyhow::Result<()> {
     let credentials = wifi_config::Store::open(nvs.clone())?
         .load()?
         .ok_or_else(|| anyhow::anyhow!("no stored Wi-Fi record; see docs/usb-setup.md"))?;
-    let mut wifi = net::open_station(peripherals.modem, EspSystemEventLoop::take()?, nvs)?;
+    let mut wifi = net::open_station(peripherals.modem, EspSystemEventLoop::take()?, nvs, true)?;
     wifi.join(&credentials)?;
     let joined = Instant::now();
     while wifi.address().is_none() {

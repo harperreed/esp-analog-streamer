@@ -1119,3 +1119,42 @@ proptest! {
         }
     }
 }
+
+fn driver_fields(ssid: &[u8], password: &[u8]) -> ([u8; 32], [u8; 64]) {
+    let mut ssid_field = [0; 32];
+    ssid_field[..ssid.len()].copy_from_slice(ssid);
+    let mut password_field = [0; 64];
+    password_field[..password.len()].copy_from_slice(password);
+    (ssid_field, password_field)
+}
+
+#[test]
+fn driver_fields_end_at_the_first_nul() {
+    let (ssid, password) = driver_fields(b"old-network", b"old-password");
+    let found = Credentials::from_driver_fields(&ssid, &password).expect("credentials");
+    assert_eq!(found.ssid(), "old-network");
+    assert_eq!(found.password(), "old-password");
+}
+
+#[test]
+fn driver_fields_may_fill_their_whole_width() {
+    let (ssid, password) = driver_fields(&[b's'; 32], &[b'a'; 64]);
+    let found = Credentials::from_driver_fields(&ssid, &password).expect("credentials");
+    assert_eq!(found.ssid().len(), 32);
+    assert_eq!(found.password().len(), 64);
+}
+
+#[test]
+fn driver_fields_without_a_usable_name_give_nothing() {
+    let (empty, password) = driver_fields(b"", b"password");
+    assert_eq!(Credentials::from_driver_fields(&empty, &password), None);
+    let (not_text, password) = driver_fields(&[0xFF, 0xFE], b"password");
+    assert_eq!(Credentials::from_driver_fields(&not_text, &password), None);
+}
+
+#[test]
+fn driver_fields_with_an_empty_password_are_an_open_network() {
+    let (ssid, password) = driver_fields(b"cafe", b"");
+    let found = Credentials::from_driver_fields(&ssid, &password).expect("credentials");
+    assert_eq!(found.password(), "");
+}

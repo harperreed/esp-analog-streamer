@@ -46,6 +46,8 @@ pub struct WifiStation {
     /// driver, so a boot's first `join` reports no disconnect of its own.
     attempted: bool,
     scan_started: Option<Instant>,
+    /// What earlier firmware left in the driver's storage; see `driver_credentials`.
+    earlier: Option<Credentials>,
     _events: EspSubscription<'static, System>,
 }
 
@@ -53,6 +55,12 @@ pub struct WifiStation {
 const SCAN_LIMIT: Duration = Duration::from_secs(10);
 
 impl WifiStation {
+    /// The credentials earlier firmware left in the driver, once. `None` on a provisioned
+    /// board.
+    pub fn take_earlier_credentials(&mut self) -> Option<Credentials> {
+        self.earlier.take()
+    }
+
     pub fn network(&self) -> Network {
         self.network.clone()
     }
@@ -196,11 +204,14 @@ pub fn clock_synced() -> bool {
 }
 
 /// Starts the station driver with no credentials and no connection attempt. `WifiStation::join`
-/// supplies credentials, from the stored record or from a setup trial.
+/// supplies credentials, from the stored record or from a setup trial. `provisioned` says
+/// whether the stored record exists; it decides what happens to the credentials earlier
+/// firmware left in the driver (`driver_credentials`).
 pub fn open_station(
     modem: impl WifiModemPeripheral + 'static,
     sysloop: EspSystemEventLoop,
     nvs: EspDefaultNvsPartition,
+    provisioned: bool,
 ) -> Result<WifiStation> {
     #[cfg(feature = "startup-capture-trace")]
     crate::startup_capture_trace::phase(7, 0);
@@ -208,7 +219,7 @@ pub fn open_station(
     #[cfg(feature = "startup-capture-trace")]
     crate::startup_capture_trace::phase(8, driver.as_ref().err().map_or(0, |e| e.code()));
     let mut wifi = BlockingWifi::wrap(driver?, sysloop.clone())?;
-    forget_driver_credentials();
+    let earlier = driver_credentials(provisioned);
     // The driver's default is WIFI_STORAGE_FLASH (esp_wifi.h, esp_wifi_set_storage): it would
     // keep its own copy of every network it is given, trials included. The stored record
     // (wifi_config.rs) is the only place credentials persist.
@@ -260,17 +271,25 @@ pub fn open_station(
         network,
         attempted: false,
         scan_started: None,
+        earlier,
         _events: events,
     })
 }
 
 /// Firmware before runtime provisioning left the driver in WIFI_STORAGE_FLASH, so the driver's
-/// own NVS namespace may still hold that build's network name and password. While the driver
-/// still writes to flash ("The configuration will be stored in NVS", esp_wifi.h,
-/// esp_wifi_set_config), replace a stored station configuration with an empty one. Call it
-/// before `esp_wifi_set_storage(WIFI_STORAGE_RAM)`. A failure leaves the old copy and is not
-/// fatal, because nothing reads it.
-fn forget_driver_credentials() {
+/// own NVS namespace may still hold that build's network name and password. Call this before
+/// `esp_wifi_set_storage(WIFI_STORAGE_RAM)`, while the driver still writes to flash ("The
+/// configuration will be stored in NVS", esp_wifi.h, esp_wifi_set_config).
+///
+/// - `provisioned`: the stored record exists, so the driver's copy is replaced with an empty
+///   one and nothing is returned. The record is the only place credentials persist.
+/// - Not provisioned: the copy is returned and left in place. An update over the air from the
+///   earlier firmware has no other way to reach its network. The copy goes on the first boot
+///   after its credentials connected and became the stored record; until then a boot that
+///   fails can try it again, and the earlier firmware can return to it.
+///
+/// A failure is not fatal: the board then waits for USB setup.
+fn driver_credentials(provisioned: bool) -> Option<Credentials> {
     let mut config = sys::wifi_config_t::default();
     // SAFETY: the driver is initialized. Station mode enables the interface whose configuration
     // is read; config is a writable union of the pinned layout.
@@ -282,18 +301,27 @@ fn forget_driver_credentials() {
         });
     if let Err(e) = read {
         log::warn!("wifi: cannot read the driver's stored configuration: {e}");
-        return;
+        return None;
     }
     // SAFETY: the station interface filled the union's station member.
-    if unsafe { config.sta.ssid[0] } == 0 {
-        return;
+    let mut station = unsafe { config.sta };
+    let found = Credentials::from_driver_fields(&station.ssid, &station.password);
+    station.password.fill(0);
+    if !provisioned {
+        // The probe build stands in for a board whose driver holds nothing usable.
+        return found.filter(|_| !cfg!(feature = "wifi-import-probe"));
     }
-    let mut empty = sys::wifi_config_t::default();
-    // SAFETY: the station interface is enabled; `empty` is zeroed and lives across the call.
-    match esp!(unsafe { sys::esp_wifi_set_config(sys::wifi_interface_t_WIFI_IF_STA, &mut empty) }) {
-        Ok(()) => log::info!("wifi: removed the driver's stored copy of old credentials"),
-        Err(e) => log::warn!("wifi: the driver's stored credentials were not removed: {e}"),
+    if station.ssid[0] != 0 {
+        let mut empty = sys::wifi_config_t::default();
+        // SAFETY: the station interface is enabled; `empty` is zeroed and lives across the call.
+        match esp!(unsafe {
+            sys::esp_wifi_set_config(sys::wifi_interface_t_WIFI_IF_STA, &mut empty)
+        }) {
+            Ok(()) => log::info!("wifi: removed the driver's stored copy of old credentials"),
+            Err(e) => log::warn!("wifi: the driver's stored credentials were not removed: {e}"),
+        }
     }
+    None
 }
 
 /// Owns the station once the runtime starts. Its caller polls it about once a second. While the

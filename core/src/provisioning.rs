@@ -116,6 +116,17 @@ impl Credentials {
         Self::new(ssid, password)
     }
 
+    /// The station configuration that firmware before runtime provisioning left in the Wi-Fi
+    /// driver's own storage: fixed-width fields, NUL-padded unless full. `None` when there is no
+    /// usable network name.
+    pub fn from_driver_fields(ssid: &[u8; 32], password: &[u8; 64]) -> Option<Self> {
+        fn text(field: &[u8]) -> &[u8] {
+            let end = field.iter().position(|&byte| byte == 0);
+            &field[..end.unwrap_or(field.len())]
+        }
+        Self::from_bytes(text(ssid), text(password)).ok()
+    }
+
     pub fn ssid(&self) -> &str {
         &self.ssid
     }

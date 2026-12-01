@@ -37,6 +37,22 @@ sonos, nobody is there right now").
 `capture.queue_overflows` reads 8 from start-up. The 2026-11-29 soak shows the same 8, so the
 new start-up order did not add it.
 
+## Update over the air from earlier firmware
+
+Run after Doctor Biz required updates without USB. The board was first restored to its
+pre-migration flash backup with `espflash write-bin 0x0` (health-supervisor firmware, compiled
+credentials, the driver's saved copy).
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Probe image | `cargo +esp build --release --features wifi-import-probe`, `scripts/ota-push` | The image ignored the saved credentials and restarted. The board was back on the earlier image and its network within 90 s; `running: ota_0`, `valid`. |
+| Real image, ELF `9de8371dcecdcbe0…` | `scripts/ota-push 192.168.23.154 app-import.bin` | Restarted into the new image in 7.3 s, `"provisioned":true`. `valid` after the 60 s network rule. Sonos settings unchanged. |
+| First restart afterwards | `scripts/serial-log 35` | `wifi: removed the driver's stored copy of old credentials`; rejoined from the stored record. The password does not occur in the log. |
+| Second restart | `scripts/serial-log 25` | No removal line; rejoined. |
+
+Not covered: saved credentials that are present but no longer connect. That path shares the
+restart with the probe case.
+
 ## Not covered
 
 - **A stored network that later becomes unreachable.** The board saves only credentials that

@@ -52,8 +52,12 @@ scope on 2.4 GHz. Enterprise authentication is outside this first version.
 
 Wi-Fi credentials move from compile-time config to one persisted device record.
 Remove the compile-time credential path rather than retaining two sources.
-Existing installations need one USB provisioning step when they first install
-this firmware; preserving other NVS settings is separate from Wi-Fi migration.
+Existing installations update over the air without a USB step (changed by Doctor
+Biz on 2026-11-30: updates must not need USB access). The first boot imports the
+credentials the earlier firmware's Wi-Fi driver saved, once, and saves them only
+if they connect; otherwise the pending image rolls back. This is a one-time
+import, not a second credential source. Preserving other NVS settings is
+separate from Wi-Fi migration.
 
 Give each device a stable hostname with a device-specific suffix so multiple
 public installs do not all claim esp-shazam.local. Report the actual IP URL for
