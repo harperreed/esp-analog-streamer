@@ -8,7 +8,8 @@ pub struct Config {
     // ES8388 PGA register value: 0 is 0 dB, right for line level (see codec::setup_line_in).
     #[default(0)]
     pga_gain: u8,
-    // Shared secret for POST /api/ota (header X-Ota-Token). Empty disables over-the-air updates.
+    // Seeds the board's update token (POST /api/ota, header X-Ota-Token): a board with no stored update
+    // setting adopts it once, at boot (ota_auth.rs). Empty: the person chooses over USB. Ignored afterwards.
     #[default("")]
     ota_token: &'static str,
     // false skips the recognizer thread: no fingerprinting, no Shazam or TLS traffic. Everything else runs.

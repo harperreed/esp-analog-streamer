@@ -25,6 +25,8 @@ fn rpc(name: &str) -> Rpc {
         "current_state" => Rpc::CurrentState,
         "device_info" => Rpc::DeviceInfo,
         "scan" => Rpc::Scan,
+        "update_setting" => Rpc::UpdateSetting,
+        "set_updates" => Rpc::SetUpdates,
         other => panic!("unknown command in fixture: {other}"),
     }
 }
@@ -32,7 +34,7 @@ fn rpc(name: &str) -> Rpc {
 #[test]
 fn every_command_fixture_decodes_to_its_command() {
     let commands = fixtures("commands");
-    assert_eq!(commands.len(), 6);
+    assert_eq!(commands.len(), 9);
     for fixture in commands {
         let expected = match rpc(fixture["command"].as_str().unwrap()) {
             Rpc::WifiSettings => Command::WifiSettings {
@@ -42,6 +44,10 @@ fn every_command_fixture_decodes_to_its_command() {
             Rpc::CurrentState => Command::RequestCurrentState,
             Rpc::DeviceInfo => Command::RequestDeviceInfo,
             Rpc::Scan => Command::RequestScan,
+            Rpc::UpdateSetting => Command::RequestUpdateSetting,
+            Rpc::SetUpdates => Command::SetUpdates {
+                on: fixture["on"].as_bool().unwrap(),
+            },
         };
         let mut decoder = Decoder::new();
         let decoded: Vec<_> = bytes(&fixture)
@@ -55,7 +61,7 @@ fn every_command_fixture_decodes_to_its_command() {
 #[test]
 fn every_response_fixture_is_what_the_encoder_writes() {
     let responses = fixtures("responses");
-    assert_eq!(responses.len(), 15);
+    assert_eq!(responses.len(), 20);
     for fixture in responses {
         let value = || fixture["value"].as_u64().unwrap();
         let response = match fixture["type"].as_str().unwrap() {

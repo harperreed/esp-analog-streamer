@@ -138,8 +138,7 @@ mod device {
 
     fn register_ota(server: &mut EspHttpServer<'static>) -> Result<()> {
         server.fn_handler::<anyhow::Error, _>("/api/ota", Method::Get, move |request| {
-            let (code, body) = match crate::ota::status(!crate::config::CONFIG.ota_token.is_empty())
-            {
+            let (code, body) = match crate::ota::status() {
                 Ok(Some(status)) => (200, serde_json::to_string(&status)?),
                 Ok(None) => (503, error_json("upload in progress")),
                 Err(error) => (500, error_json(error.to_string().replace('"', "'"))),
@@ -154,7 +153,7 @@ mod device {
                 .header("Content-Length")
                 .and_then(|value| value.trim().parse::<usize>().ok());
             socket.set_read_timeout(Duration::from_secs(20))?;
-            let outcome = crate::ota::upload(crate::config::CONFIG.ota_token, token.as_deref(), declared, |out| {
+            let outcome = crate::ota::upload(token.as_deref(), declared, |out| {
                 request
                     .read(out)
                     .map_err(|_| std::io::Error::other("HTTP body read failed"))
@@ -168,7 +167,7 @@ mod device {
                         esp_shazam_core::ota_image::hex(&description.elf_sha256)
                     ),
                 ),
-                Ok(Err(crate::ota::Refusal::Disabled)) => (403, error_json("over-the-air updates are disabled in this firmware build")),
+                Ok(Err(crate::ota::Refusal::Disabled)) => (403, error_json("over-the-air updates are not on for this board; the choice is made over USB (scripts/improv-serial updates on)")),
                 Ok(Err(crate::ota::Refusal::Token)) => (401, error_json("missing or wrong X-Ota-Token")),
                 Ok(Err(crate::ota::Refusal::Length)) => (411, error_json("Content-Length required")),
                 Ok(Err(crate::ota::Refusal::Busy)) => (409, error_json("another upload is in progress")),
