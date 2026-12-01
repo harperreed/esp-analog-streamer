@@ -35,3 +35,9 @@ hound = "3.5"
 # The stream's write-deadline tests fix their sockets' buffer sizes, which std can't set.
 socket2 = "=0.6.5"
 songrec-lib = "=0.5.4"
+# Sendspin: the Noise oracle and the host's primitives behind `sendspin::crypto::Crypto`. Host tests only;
+# the firmware supplies mbedTLS primitives and links none of these.
+snow = "=0.10.3"
+sha2 = "=0.10.9"
+aes-gcm = "=0.10.3"
+x25519-dalek = { version = "=2.0.1", features = ["static_secrets"] }
