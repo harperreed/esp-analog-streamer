@@ -172,7 +172,7 @@ impl Runtime {
         let active = self.active.lock().unwrap();
         let route = request
             .route(active.format)
-            .with_buffer_availability(!self.recognition);
+            .with_buffer_availability(!self.recognition || active.format == OutputFormat::Mp3);
         let compressed = matches!(
             route,
             Route::Buffered(_)

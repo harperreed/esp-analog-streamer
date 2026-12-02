@@ -109,10 +109,8 @@ impl OutputFormat {
         }
     }
     pub fn validate(self, recognition: bool) -> Result<(), &'static str> {
-        if self == Self::Mp3 && recognition {
-            Err("MP3 unavailable while recognition is enabled")
-        } else {
-            Ok(())
-        }
+        // SPIKE: MP3's 480 KB ring may fit beside recognition; measure it.
+        let _ = recognition;
+        Ok(())
     }
 }

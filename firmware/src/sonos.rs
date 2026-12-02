@@ -300,8 +300,7 @@ fn queue_for_play(
     QueueSnapshot::new(
         item,
         host,
-        status
-            .buffer_available
+        (!crate::config::CONFIG.shazam_enabled || status.active_format == esp_shazam_core::stream_buffer::OutputFormat::Mp3)
             .then_some(status.config.buffer_preset),
         status.active_format,
         network_generation,
@@ -1066,7 +1065,7 @@ mod device {
         }
         let status = Arc::new(Mutex::new(Snapshot {
             active_format: esp_shazam_core::stream_buffer::OutputFormat::Flac,
-            buffer_available: !crate::config::CONFIG.shazam_enabled,
+            buffer_available: true,
             last_error,
             config,
             groups: Vec::new(),
@@ -1433,8 +1432,7 @@ mod device {
             );
             let buffer = {
                 let status = self.status.lock().unwrap();
-                status
-                    .buffer_available
+                (!crate::config::CONFIG.shazam_enabled || status.active_format == esp_shazam_core::stream_buffer::OutputFormat::Mp3)
                     .then_some(status.config.buffer_preset)
             };
             let intent = self
