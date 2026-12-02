@@ -34,8 +34,9 @@ const TICK: Duration = Duration::from_millis(250);
 pub fn spawn(ring: SharedRing, store: SharedStore, config: PolicyConfig) -> Result<()> {
     ThreadSpec {
         name: c"recognizer",
-        core: Core::Core1,
-        priority: 5,
+        // SPIKE: core 0, at the main task's priority, so the MP3 encoder keeps core 1.
+        core: Core::Core0,
+        priority: 1,
         // Fingerprint, JSON and the TLS handshake all run on this stack.
         stack_bytes: 32 * 1024,
     }

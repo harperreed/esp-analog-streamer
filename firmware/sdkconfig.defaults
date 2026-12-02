@@ -107,3 +107,6 @@ CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=4
 # Over-the-air updates: a new image stays pending until the app marks it valid (ota::mark_valid_when_healthy);
 # a panic, watchdog or reset before that boots the previous slot.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# SPIKE: a fingerprint on core 0 starves its idle task for seconds; the main task still feeds the watchdog.
+# CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 is not set
