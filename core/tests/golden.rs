@@ -55,8 +55,14 @@ fn every_ring_state_matches_upstream_byte_for_byte() {
         ("46 FFTs, first peak search", noise(ffts(46), 8_000)),
         ("63 to 65 FFTs, raw ring wraps", noise(ffts(65), 8_000)),
         ("91 to 92 FFTs, deepest look back", noise(ffts(92), 8_000)),
-        ("127 to 129 FFTs, spread ring wraps", noise(ffts(129), 8_000)),
-        ("255 to 257 FFTs, upstream rings wrap", noise(ffts(257), 8_000)),
+        (
+            "127 to 129 FFTs, spread ring wraps",
+            noise(ffts(129), 8_000),
+        ),
+        (
+            "255 to 257 FFTs, upstream rings wrap",
+            noise(ffts(257), 8_000),
+        ),
         ("12 s of loud noise", noise(12 * 16_000, 30_000)),
     ];
     for (name, pcm) in &cases {
