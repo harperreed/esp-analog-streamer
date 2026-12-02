@@ -29,6 +29,47 @@ fn synthetic_audio_matches_upstream_byte_for_byte() {
     assert_eq!(ours, upstream(&pcm));
 }
 
+/// Seeded noise at `amplitude`: peaks in every band on every FFT.
+fn noise(samples: usize, amplitude: i16) -> Vec<i16> {
+    let mut state = 0x2545_f491u32;
+    (0..samples)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            ((state >> 16) as i16 / (i16::MAX / amplitude)).clamp(-amplitude, amplitude)
+        })
+        .collect()
+}
+
+// Our history rings are shorter than upstream's 256 rows (UPSTREAM.md, change 5). Each case
+// below reads the rings in a different state: never filled, read before any write reaches the
+// row (zeros), and wrapped many times.
+#[test]
+fn every_ring_state_matches_upstream_byte_for_byte() {
+    let ffts = |count: usize| count * 128;
+    let cases: [(&str, Vec<i16>); 9] = [
+        ("empty", Vec::new()),
+        ("under one FFT", noise(100, 8_000)),
+        ("45 FFTs, no peak search yet", noise(ffts(45), 8_000)),
+        ("46 FFTs, first peak search", noise(ffts(46), 8_000)),
+        ("63 to 65 FFTs, raw ring wraps", noise(ffts(65), 8_000)),
+        ("91 to 92 FFTs, deepest look back", noise(ffts(92), 8_000)),
+        ("127 to 129 FFTs, spread ring wraps", noise(ffts(129), 8_000)),
+        ("255 to 257 FFTs, upstream rings wrap", noise(ffts(257), 8_000)),
+        ("12 s of loud noise", noise(12 * 16_000, 30_000)),
+    ];
+    for (name, pcm) in &cases {
+        assert_eq!(ours(pcm), upstream(pcm), "{name}");
+    }
+    let silence = vec![0i16; 12 * 16_000];
+    assert_eq!(ours(&silence), upstream(&silence), "silence");
+    // Music after silence: the peak search compares against rows that still hold the floor value.
+    let mut late = vec![0i16; 3 * 16_000];
+    late.extend(chord_and_chirp(9));
+    assert_eq!(ours(&late), upstream(&late), "music after silence");
+}
+
 #[test]
 fn our_encoding_decodes_with_upstream_decoder() {
     let pcm = chord_and_chirp(12);

@@ -6,6 +6,13 @@ use std::collections::HashMap;
 use crate::fingerprinting::hanning::HANNING_WINDOW_2048_MULTIPLIERS;
 use crate::fingerprinting::signature_format::{DecodedSignature, FrequencyBand, FrequencyPeak};
 
+/// Rows in the ring of raw FFT outputs. The peak search reads 46 rows back at most.
+/// esp-shazam change (UPSTREAM.md, change 5): upstream keeps 256 rows.
+const FFT_HISTORY_ROWS: usize = 64;
+/// Rows in the ring of spread FFT outputs. The peak search reads 91 rows back at most: upstream
+/// writes that offset as +165 in a ring of 256, and 165 - 256 = -91. The row count divides 256,
+/// so masking upstream's offsets with it reads the same rows.
+const SPREAD_HISTORY_ROWS: usize = 128;
 
 pub struct SignatureGenerator {
 
@@ -41,12 +48,12 @@ impl SignatureGenerator {
 
             reordered_ring_buffer_of_samples: vec![0.0f32; 2048],
 
-            fft_outputs: vec![[0.0f32; 1025]; 256],
+            fft_outputs: vec![[0.0f32; 1025]; FFT_HISTORY_ROWS],
             fft_outputs_index: 0,
 
             fft_object: RFft1D::<f32>::new(2048),
 
-            spread_fft_outputs: vec![[0.0f32; 1025]; 256],
+            spread_fft_outputs: vec![[0.0f32; 1025]; SPREAD_HISTORY_ROWS],
             spread_fft_outputs_index: 0,
 
             num_spread_ffts_done: 0,
@@ -77,10 +84,10 @@ impl SignatureGenerator {
             ring_buffer_of_samples: vec![0i16; 2048],
             ring_buffer_of_samples_index: 0,
             reordered_ring_buffer_of_samples: vec![0.0f32; 2048],
-            fft_outputs: vec![[0.0f32; 1025]; 256],
+            fft_outputs: vec![[0.0f32; 1025]; FFT_HISTORY_ROWS],
             fft_outputs_index: 0,
             fft_object: RFft1D::<f32>::new(2048),
-            spread_fft_outputs: vec![[0.0f32; 1025]; 256],
+            spread_fft_outputs: vec![[0.0f32; 1025]; SPREAD_HISTORY_ROWS],
             spread_fft_outputs_index: 0,
             num_spread_ffts_done: 0,
             signature: DecodedSignature {
@@ -151,11 +158,11 @@ impl SignatureGenerator {
         }
 
         self.fft_outputs_index += 1;
-        self.fft_outputs_index &= 255;
+        self.fft_outputs_index &= FFT_HISTORY_ROWS - 1;
     }
 
     fn do_peak_spreading(&mut self) {
-        let real_fft_results = &self.fft_outputs[((self.fft_outputs_index as i32 - 1) & 255) as usize];
+        let real_fft_results = &self.fft_outputs[((self.fft_outputs_index as i32 - 1) & (FFT_HISTORY_ROWS as i32 - 1)) as usize];
 
         let spread_fft_results = &mut self.spread_fft_outputs[self.spread_fft_outputs_index];
 
@@ -175,7 +182,7 @@ impl SignatureGenerator {
 
         for position in 0..=1024 {
             for former_fft_number in &[1, 3, 6] {
-                let former_fft_output = &mut self.spread_fft_outputs[((self.spread_fft_outputs_index as i32 - *former_fft_number) & 255) as usize];
+                let former_fft_output = &mut self.spread_fft_outputs[((self.spread_fft_outputs_index as i32 - *former_fft_number) & (SPREAD_HISTORY_ROWS as i32 - 1)) as usize];
 
                 former_fft_output[position] = former_fft_output[position]
                     .max(spread_fft_results_copy[position]);
@@ -183,7 +190,7 @@ impl SignatureGenerator {
         }
 
         self.spread_fft_outputs_index += 1;
-        self.spread_fft_outputs_index &= 255;
+        self.spread_fft_outputs_index &= SPREAD_HISTORY_ROWS - 1;
     }
 
     fn do_peak_recognition(&mut self) {
@@ -191,8 +198,8 @@ impl SignatureGenerator {
         // Note: when substracting an array index, casting to signed is needed
         // to avoid underflow panics at runtime.
 
-        let fft_minus_46 = &self.fft_outputs[((self.fft_outputs_index as i32 - 46) & 255) as usize];
-        let fft_minus_49 = &self.spread_fft_outputs[((self.spread_fft_outputs_index as i32 - 49) & 255) as usize];
+        let fft_minus_46 = &self.fft_outputs[((self.fft_outputs_index as i32 - 46) & (FFT_HISTORY_ROWS as i32 - 1)) as usize];
+        let fft_minus_49 = &self.spread_fft_outputs[((self.spread_fft_outputs_index as i32 - 49) & (SPREAD_HISTORY_ROWS as i32 - 1)) as usize];
 
         for bin_position in 10..=1014 {
 
@@ -219,7 +226,7 @@ impl SignatureGenerator {
                     for other_offset in &[-53, -45,
                         165, 172, 179, 186, 193, 200,
                         214, 221, 228, 235, 242, 249] {
-                        let other_fft = &self.spread_fft_outputs[((self.spread_fft_outputs_index as i32 + other_offset) & 255) as usize];
+                        let other_fft = &self.spread_fft_outputs[((self.spread_fft_outputs_index as i32 + other_offset) & (SPREAD_HISTORY_ROWS as i32 - 1)) as usize];
 
                         max_neighbor_in_other_adjacent_ffts = max_neighbor_in_other_adjacent_ffts
                             .max(other_fft[bin_position - 1]);
