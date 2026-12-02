@@ -8,6 +8,9 @@
 
 ## Now
 
+- **Task 3 started, 2026-12-01 (second board at home, Music Assistant 2.10.14, approved by Doctor Biz):** `feat/sendspin-source` at bce8401 went on over the air, recognition off. Music Assistant found the source and played it to a Sonos group. The session is unpaired: the board shows no pairing token yet (Task 4). The board skipped 142 frames in the first ten minutes and none in the next minute, while Doctor Biz still heard dropouts; the cause is not found. Internal RAM: 30.9 KB idle with Sendspin off, 20.1 KB while streaming, low 13.5 KB. Music Assistant re-encodes to AAC for the Sonos group. The image's version label read `5a94d10-dirty`: a stale build stamp, the source was clean.
+- **Doctor Biz's direction, 2026-12-01:** one output at a time (Sonos, Music Assistant or the plain link), chosen by one setting. Not designed yet.
+- **The specification carries no metadata from a source to the server** (`client/state` has only `signal`). A recognised song cannot go down the Sendspin connection today.
 - **First board run, 2026-12-01 (office board, real aiosendspin 11.0.0 server from the workstation):** all six interop checks pass for 60 s; about 10 KB of internal RAM while on; 3.6 KB of the 8 KB stack free. Evidence: `docs/audit-evidence/2026-12-01/sendspin-source.md`. `scripts/check` passed 28 of 28 on 11c6e84.
 - **Seen in practice:** an unknown Sendspin server on the office network took the single session slot within six seconds of switch-on. The slot arbitration in Task 4 matters sooner than planned.
 - **Next:** Task 3 on the second board with Doctor Biz and his Music Assistant server.
